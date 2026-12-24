@@ -818,16 +818,43 @@
     catch (e) { start($('aView'), true); say.textContent = e.message; say.classList.add('err'); }
     $('aAdd').disabled = !made;
   }
+  /* Airfoils loaded from coordinates stay on this device: { name: text }. */
+  let foils = {}; try { foils = JSON.parse(localStorage.getItem('slide-writer-foils')) || {}; } catch (e) { /* none */ }
+  const known = [];                    // the values to use for them, '@' and the name
+  Object.keys(foils).forEach(n => { try { known.push(window.Aero.load(n, foils[n])); } catch (e) { /* not an airfoil any more */ } });
+  function foilField(input, v, p) {    // a NACA number, or one of the loaded airfoils
+    const row = make('span', 'step'), more = make('button', 'tb', '', openFoil), now = v[p.name] || p.v; more.type = 'button'; more.textContent = 'Load coordinates';
+    if (known.length) {
+      const s = document.createElement('select'); s.setAttribute('aria-label', 'Airfoil');
+      [['', 'NACA number'], ...known.map(k => [k, k.slice(1)])].forEach(([k, t]) => { const o = document.createElement('option'); o.value = k; o.textContent = t; s.append(o); });
+      s.value = now[0] === '@' ? now : ''; s.onchange = () => { v[p.name] = s.value || p.v; pickFigure(figure); }; row.append(s);
+    }
+    if (now[0] !== '@') row.append(input);
+    row.append(more); return row;
+  }
+  function openFoil() { $('fName').value = ''; $('fText').value = ''; $('fErr').textContent = ''; $('dFoil').showModal(); }
+  async function readFoil(f) {
+    if (!f) return; $('fErr').textContent = '';
+    if (f.size > 500000) { $('fErr').textContent = 'This file is too large for a list of coordinates.'; return; }
+    $('fText').value = await f.text(); if (!$('fName').value) $('fName').value = f.name.replace(/\.[^.]*$/, '').slice(0, 40);
+  }
+  function useFoil() {
+    let code; const text = $('fText').value;
+    try { code = window.Aero.load($('fName').value, text); } catch (e) { $('fErr').textContent = e.message; return; }
+    if (!known.includes(code)) known.push(code);
+    foils[code.slice(1)] = text; try { localStorage.setItem('slide-writer-foils', JSON.stringify(foils)); } catch (e) { /* kept until the page closes */ }
+    values[figure].code = code; $('dFoil').close(); pickFigure(figure);
+  }
   function pickFigure(id) {
     figure = id; const t = window.Aero.list.find(x => x.id === id), v = values[id] = values[id] || {};
     $('aName').textContent = t.name;
     document.querySelectorAll('#aList button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
     $('aParams').replaceChildren(...t.params.map(p => {
-      const l = document.createElement('label'), name = make('span'); name.textContent = p.label;
+      const l = document.createElement(p.name === 'code' ? 'div' : 'label'), name = make('span'); name.textContent = p.label;
       const el = document.createElement(p.of ? 'select' : 'input'), now = v[p.name] != null ? v[p.name] : p.v;
       if (p.of) p.of.forEach(o => { const x = document.createElement('option'); x.textContent = o; el.append(x); });
       else if (typeof p.v === 'boolean') { el.type = 'checkbox'; el.checked = now; }
-      else if (p.text) { el.type = 'text'; el.size = 9; el.autocomplete = 'off'; if (p.name === 'code') { el.inputMode = 'numeric'; el.maxLength = 4; } }
+      else if (p.text) { el.type = 'text'; el.size = 9; el.autocomplete = 'off'; if (p.name === 'code') { el.inputMode = 'numeric'; el.maxLength = 5; } }
       else { el.type = 'number'; el.min = p.lo; el.max = p.hi; el.step = 'any'; }
       if (el.type !== 'checkbox') el.value = now;
       el.oninput = () => { v[p.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? NaN : +el.value) : el.value; preview(); };
@@ -835,7 +862,7 @@
       if (el.type === 'number') {       // buttons, because an iPad has no arrows in a number field
         const step = d => { const x = max(p.lo, min(p.hi, +((+el.value || 0) + d * p.step).toFixed(4))); el.value = x; el.oninput(); }, row = make('span', 'step'), less = make('button', 'tb', 'Less ' + p.label, () => step(-1)), more = make('button', 'tb', 'More ' + p.label, () => step(1));
         less.type = more.type = 'button'; less.textContent = '−'; more.textContent = '+'; row.append(less, el, more); l.append(row);
-      } else l.append(el);
+      } else if (p.name === 'code') { l.className = 'field'; el.setAttribute('aria-label', 'NACA number'); l.append(foilField(el, v, p)); } else l.append(el);
       return l;
     }));
     preview();
@@ -964,7 +991,7 @@
   $('bTrash').onclick = trash;
   $('toast').lastChild.onclick = () => { $('toast').hidden = true; travel(undo, redo); };
   $('bStyle').onclick = togglePop;
-  $('bAero').onclick = openAero; $('aAdd').onclick = addFigure;
+  $('bAero').onclick = openAero; $('aAdd').onclick = addFigure; $('fUse').onclick = useFoil; $('fPick').onclick = () => $('fFile').click(); $('fFile').onchange = e => { readFoil(e.target.files[0]); e.target.value = ''; };
   $('bPic').onclick = () => $('picFile').click();
   $('picFile').onchange = () => { const f = $('picFile').files[0]; $('picFile').value = ''; if (f) insertPic(f); };
   $('bFinger').onclick = () => { fingers = !fingers; refreshBar(); };

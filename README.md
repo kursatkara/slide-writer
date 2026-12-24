@@ -11,8 +11,9 @@ page: no server, no account, no build step, and nothing you write leaves your co
 - Ten shapes: line, arrow, curved arrow, two triangles, rectangle, square, ellipse, circle and
   diamond. Or draw one with the pen and hold still before lifting: it turns into a clean shape.
 - Pictures: paste one, or insert it from a file or the photo library.
-- Aerodynamics figures: NACA airfoils, pressure distributions, forces, streamlines, cylinder flow,
-  boundary layers, shocks, expansion fans, diamond airfoils, nozzles and charts. Set the airfoil,
+- Aerodynamics figures: NACA 4- and 5-digit airfoils or your own coordinate file, pressure
+  distributions, lift curves, drag polars, forces, streamlines, wings and downwash, cylinder flow,
+  boundary layers, control volumes, shocks, expansion fans, nozzles and charts. Set the airfoil,
   angle or Mach number and the figure is computed from the governing relations (`js/aero.js`; the
   picker says which theory each one uses). A figure is a group of ordinary marks; **Ungroup** takes it apart.
 - Select marks by drawing a loop around them, then move, resize, turn, recolor, duplicate, copy,
