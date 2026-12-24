@@ -6,6 +6,7 @@
      { t: 'shape', color, w, fill, dash?, sh }       sh = geometry, see js/ink-shapes.js
      { t: 'text',  color, size, x, y, a?, text }     a = angle around x, y
      { t: 'pic',   src, x, y, w, h, a? }             src = the name of a stored picture
+   Items with the same grp are picked, moved and copied together. Closed ink with fill is tinted inside.
    The board is never changed in place. Each edit makes a new one, so undo only has to keep the old ones. */
 (function () {
   'use strict';
@@ -66,7 +67,7 @@
     if (it.dash) look.dash = dashOf(it, it.off);
     if (it.pencil) look.grain = 'lead';
     if (p.length === 1) return [{ ...look, d: [['M', p[0][0], p[0][1]], ['L', p[0][0] + 0.02, p[0][1]]] }];
-    if (it.poly) return [{ ...look, d: p.map((q, i) => [i ? 'L' : 'M', q[0], q[1]]) }];
+    if (it.poly) { const d = p.map((q, i) => [i ? 'L' : 'M', q[0], q[1]]); return [...(it.fill ? [{ d: [...d, ['Z']], fill: it.color, alpha: true }] : []), { ...look, d }]; }
     if (it.pencil && !it.dash) return [{ d: ribbon(samples(p), q => leadHalf(it.w, q)), fill: it.color, grain: p.reduce((a, q) => a + (q[3] || 0), 0) / p.length > 0.25 ? 'side' : 'lead' }];
     const out = [], flat = it.hl || it.dash;
     const wide = q => (q.length > 2 && !flat ? max(0.5, Math.round(it.w * (0.35 + 1.3 * q[2]) * 4) / 4) : it.w);
@@ -219,7 +220,7 @@
     if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) return false;
     const p = outline(it);
     if (it.t === 'text' || it.t === 'pic') return inside(x, y, p) || p.some((q, i) => i && segDist(x, y, p[i - 1], q) <= r);
-    if (it.fill && it.sh && !it.sh.a && inside(x, y, p)) return true;
+    if (it.fill && !(it.sh && it.sh.a) && inside(x, y, p)) return true;
     return p.length === 1 ? hypot(x - p[0][0], y - p[0][1]) <= r + it.w / 2 : p.some((q, i) => i && segDist(x, y, p[i - 1], q) <= r + it.w / 2);
   }
   const hit = (x, y, r) => slide().items.slice().reverse().find(i => touches(i, x, y, r));
@@ -238,6 +239,8 @@
       return inn > 0 && inn >= all / 2;
     });
   }
+  // These items and all that are grouped with them, as ids.
+  const whole = items => { const g = new Set(items.map(i => i.grp).filter(Boolean)); return new Set([...items, ...slide().items.filter(i => g.has(i.grp))].map(i => i.id)); };
   const moved = (it, dx, dy) => (it.t === 'ink' ? { ...it, pts: it.pts.map(p => [r1(p[0] + dx), r1(p[1] + dy), ...p.slice(2)]) } : it.t === 'shape' ? { ...it, sh: S.shift(it.sh, dx, dy) } : { ...it, x: it.x + dx, y: it.y + dy });
   function scaled(it, f, o) {
     const x = v => o[0] + (v - o[0]) * f, y = v => o[1] + (v - o[1]) * f;
@@ -271,6 +274,7 @@
     endText(); sel = new Set(); const s = doc.slides.filter((_, i) => i !== cur);
     commit({ ...doc, slides: s.length ? s : [newSlide(slide().paper)] }); toast('Slide deleted');
   }
+  function regroup(grp) { commit(changePicked(i => { const o = { ...i }; delete o.grp; if (grp) o.grp = grp; return o; })); }
   function trash() {
     endText();
     if (sel.size) { const left = slide().items.filter(i => !sel.has(i.id)); sel = new Set(); editItems(left); }
@@ -345,7 +349,7 @@
   const ICON = {
     select: '<path d="M6 3l12 9-5.4 1L10 19z"/>', pen: '<path d="M4 20l1-4L16.5 4.500a2 2 0 0 1 3 3L8 19z M14.500 6.500l3 3"/>', hl: '<path d="M9 14l-3 3 1.500 1.500H11l1-1.500z M9 14L17 5l3 3-8 9 M4 21h16"/>',
     eraser: '<path d="M8 20l-4.500-4.500a1.500 1.500 0 0 1 0-2L13 4l7 7-9 9z M8.500 8.500l7 7 M11 20h9"/>', pencil: '<path d="M12 21l-3.500-7V3h7v11z M8.500 14h7 M12 21v-2.500 M12 3v8"/>', pic: '<rect x="3" y="5" width="18" height="14" rx="1.500"/><circle cx="8.500" cy="10" r="1.600"/><path d="M4 18l5.500-5 3 2.500L16 12l5 5"/>',
-    shape: '<path d="M3 3h10v10H3z M16.500 9.600a6 6 0 1 1-6.900 6.900"/>', text: '<path d="M5 7V5h14v2 M12 5v14 M9 19h6"/>', laser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3"/>',
+    aero: '<path d="M3 13c1.500-5.500 9-6.500 18 1-7 1.500-16 3-18-1z M8 5.500c3-1.500 6-1 9 1 M7 19.500h9"/>', shape: '<path d="M3 3h10v10H3z M16.500 9.600a6 6 0 1 1-6.900 6.900"/>', text: '<path d="M5 7V5h14v2 M12 5v14 M9 19h6"/>', laser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3"/>',
     panel: '<rect x="3" y="5" width="18" height="14" rx="1.500"/><path d="M9 5v14"/>', full: '<path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5"/>', prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', add: '<path d="M12 5v14 M5 12h14"/>',
     undo: '<path d="M8 5L4 9l4 4 M4 9h10a5.500 5.500 0 0 1 0 11h-4"/>', redo: '<path d="M16 5l4 4-4 4 M20 9H10a5.500 5.500 0 0 0 0 11h4"/>', trash: '<path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="1.500"/><path d="M16 8V4H4v12h4"/>', up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>'
@@ -432,7 +436,7 @@
   let tapped = null;
   function refreshSel() {
     const el = $('selbar'), on = set.tool === 'select' && !g && !ed;
-    const list = !on ? [] : sel.size ? [['Duplicate', duplicate], ['Copy', copy], ['Cut', () => { copy(); trash(); }], ['Delete', trash]]
+    const list = !on ? [] : sel.size ? [['Duplicate', duplicate], ['Copy', copy], ['Cut', () => { copy(); trash(); }], ['Delete', trash], ...(picked().some(i => i.grp) ? [['Ungroup', () => regroup()]] : sel.size > 1 ? [['Group', () => regroup(uid())]] : [])]
       : tapped ? [['Paste', pasteAny], ...(slide().items.length ? [['Select all', selectAll]] : [])] : [];
     el.hidden = !list.length; if (!list.length) return;
     el.replaceChildren(...list.map(([name, fn]) => { const b = make('button', 'tb', '', fn); b.textContent = name; return b; }));
@@ -602,7 +606,7 @@
       }
       if (g.item.pts === pts) {
         const it = !hl && ev.timeStamp - g.t < 350 && g.far < 4 && hit(...g.p0, 8 / px);   // a tap on a shape brings its handles back
-        if (it && it.sh) { g.done = true; g.item = null; sel = new Set([it.id]); return; }
+        if (it && it.sh && !it.grp) { g.done = true; g.item = null; sel = new Set([it.id]); return; }
         if (pts.length > 1) pts.push([r1(q[0]), r1(q[1]), ...last.slice(2)]);
       }
       finish(g.item);
@@ -617,7 +621,7 @@
       if (sh.h) sh.h = min(sh.h, 0.45 * hypot(sh.b[0] - sh.a[0], sh.b[1] - sh.a[1]) + 1);
       g.item = { t: 'shape', color: set.ink, w, sh, fill: set.fill && !sh.a }; if (set.dash.shape) g.item.dash = set.dash.shape;
     };
-    g.up = () => { if (g.item) { finish(g.item, true); return; } const it = hit(...p, 10 / px); if (it && it.sh) sel = new Set([it.id]); };
+    g.up = () => { if (g.item) { finish(g.item, true); return; } const it = hit(...p, 10 / px); if (it && it.sh && !it.grp) sel = new Set([it.id]); };
   }
 
   function startErase(p) {
@@ -646,7 +650,7 @@
         return left.map(([a, off]) => {
           const o = { id: uid(), t: 'ink', color: it.color, w: it.w, pts: a };
           for (const k of ['hl', 'pencil', 'poly', 'dash']) if (it[k]) o[k] = it[k];
-          if (it.sh) o.poly = true; if (o.dash) o.off = r1(off);
+          if (it.grp) o.grp = it.grp; if (it.sh) o.poly = true; if (o.dash) o.off = r1(off);
           return o;
         });
       });
@@ -679,10 +683,11 @@
     const drag = () => { let far = false; g.move = q => { const dx = q[0] - p[0], dy = q[1] - p[1]; if (!far && hypot(dx, dy) < 3 / px) return; far = true; live2(i => moved(i, dx, dy)); }; };
     const it = hit(...p, (mouse ? 6 : 12) / px), had = sel.size;
     const b = sel.size ? boxOf(picked()) : null, m = 8 / px;
-    const choose = () => { if (it && e.shiftKey) { sel.has(it.id) ? sel.delete(it.id) : sel.add(it.id); } else sel = new Set(it ? [it.id] : []); if (!it && (!had || clip)) tapped = p; };
+    const all = it ? whole([it]) : new Set();
+    const choose = () => { if (it && e.shiftKey) { const off = sel.has(it.id); all.forEach(i => (off ? sel.delete(i) : sel.add(i))); } else sel = new Set(all); if (!it && (!had || clip)) tapped = p; };
     if (b && !e.shiftKey && p[0] > b[0] - m && p[0] < b[2] + m && p[1] > b[1] - m && p[1] < b[3] + m) { drag(); g.up = () => { if (g.far < 4) choose(); }; return; }
-    // The mouse picks up any mark at once. A pen or finger does so with text and pictures; over lines and shapes it draws a loop.
-    if (it && !e.shiftKey && (mouse || it.t === 'text' || it.t === 'pic')) { sel = new Set([it.id]); refreshBar(); drag(); return; }
+    // The mouse picks up any mark at once. A pen or finger does so with text, pictures and groups; over lines and shapes it draws a loop.
+    if (it && !e.shiftKey && (mouse || it.grp || it.t === 'text' || it.t === 'pic')) { sel = all; refreshBar(); drag(); return; }
     const kept = e.shiftKey ? [...sel] : [], trail = [p];
     g.move = q => {
       if (g.far < 4) return;
@@ -693,7 +698,7 @@
       }
       if (sel.size > kept.length) sel = new Set(kept);
     };
-    g.up = () => { if (g.loop) sel = new Set([...kept, ...within(g.loop).map(i => i.id)]); else choose(); };
+    g.up = () => { if (g.loop) sel = new Set([...kept, ...whole(within(g.loop))]); else choose(); };
   }
   function startLaser(p) { const put = (q, first) => { laser.push([q[0], q[1], performance.now(), first]); }; put(p, true); g.move = q => put(q); }
 
@@ -774,7 +779,7 @@
   let clip = null, leftAt = 0;         // clip = { items, slide, n, t }; leftAt = when the window was last left: the system clipboard may be newer
   window.addEventListener('blur', () => { leftAt = Date.now(); });
   function copy() { if (sel.size) clip = { items: picked(), slide: slide().id, n: 0, t: Date.now() }; }
-  function place(items, dx, dy) { const add = items.map(i => ({ ...moved(i, dx, dy), id: uid() })); endText(); if (set.tool !== 'select') pickTool('select'); tapped = null; sel = new Set(add.map(i => i.id)); editItems([...slide().items, ...add]); }
+  function place(items, dx, dy) { const names = {}, add = items.map(i => { const o = { ...moved(i, dx, dy), id: uid() }; if (o.grp) o.grp = names[o.grp] = names[o.grp] || uid(); return o; }); endText(); if (set.tool !== 'select') pickTool('select'); tapped = null; sel = new Set(add.map(i => i.id)); editItems([...slide().items, ...add]); }
   const duplicate = () => { if (sel.size) place(picked(), 24, 24); };
   function pasteClip(at) {
     if (clip.slide === slide().id || clip.n) clip.n++;
@@ -792,6 +797,65 @@
     let items = null; try { items = await navigator.clipboard.read(); } catch (e) { /* not allowed, or not there */ }
     for (const i of items || []) { const t = i.types.find(x => PICTYPE.test(x)); if (t) { insertPic(await i.getType(t), at); return; } }
     if (clip) pasteClip(at); else toast('Nothing to paste yet. Copy marks or a picture first.', true);
+  }
+
+  /* ---------- aerodynamics figures (js/aero.js) ---------- */
+  const values = {};                   // what was typed for each figure
+  let figure = 'airfoil', made = null;
+  function figureItems(id, v) {        // a figure as grouped items in the middle of the slide
+    const { marks, note } = window.Aero.build(id, v, textWidth), grp = uid();
+    let items = marks.map(m => ({ id: uid(), grp, color: m.c, ...(m.dash ? { dash: m.dash } : {}), ...(m.pts ? { t: 'ink', poly: true, w: m.w, pts: m.pts, ...(m.fill ? { fill: true } : {}) }
+      : m.arrow ? { t: 'shape', w: m.w, fill: false, sh: { k: 'arrow', a: m.arrow[0], b: m.arrow[1], h: min(0.4 * hypot(m.arrow[1][0] - m.arrow[0][0], m.arrow[1][1] - m.arrow[0][1]), 9 + 2.6 * m.w) } }
+        : { t: 'text', x: m.x, y: m.y, size: m.size, text: m.text }) }));
+    const b = boxOf(items), f = min(1, 1440 / (b[2] - b[0]), 800 / (b[3] - b[1]));
+    if (f < 1) items = items.map(i => scaled(i, f, [0, 0]));
+    const c = boxOf(items); return { note, items: items.map(i => moved(i, (W - c[0] - c[2]) / 2, (H - c[1] - c[3]) / 2)) };
+  }
+  function picture(cv, items) { const b = boxOf(items), c = start(cv, true), k = min(1.6, 0.94 * W / (b[2] - b[0]), 0.92 * H / (b[3] - b[1])); c.translate(W / 2, H / 2); c.scale(k, k); c.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); paint(c, items.flatMap(itemOps)); }
+  function preview() {
+    const say = $('aNote'); made = null;
+    try { made = figureItems(figure, values[figure]); picture($('aView'), made.items); say.textContent = made.note; say.classList.remove('err'); }
+    catch (e) { start($('aView'), true); say.textContent = e.message; say.classList.add('err'); }
+    $('aAdd').disabled = !made;
+  }
+  function pickFigure(id) {
+    figure = id; const t = window.Aero.list.find(x => x.id === id), v = values[id] = values[id] || {};
+    $('aName').textContent = t.name;
+    document.querySelectorAll('#aList button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+    $('aParams').replaceChildren(...t.params.map(p => {
+      const l = document.createElement('label'), name = make('span'); name.textContent = p.label;
+      const el = document.createElement(p.of ? 'select' : 'input'), now = v[p.name] != null ? v[p.name] : p.v;
+      if (p.of) p.of.forEach(o => { const x = document.createElement('option'); x.textContent = o; el.append(x); });
+      else if (typeof p.v === 'boolean') { el.type = 'checkbox'; el.checked = now; }
+      else if (p.text) { el.type = 'text'; el.size = 9; el.autocomplete = 'off'; if (p.name === 'code') { el.inputMode = 'numeric'; el.maxLength = 4; } }
+      else { el.type = 'number'; el.min = p.lo; el.max = p.hi; el.step = 'any'; }
+      if (el.type !== 'checkbox') el.value = now;
+      el.oninput = () => { v[p.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? NaN : +el.value) : el.value; preview(); };
+      l.append(name);
+      if (el.type === 'number') {       // buttons, because an iPad has no arrows in a number field
+        const step = d => { const x = max(p.lo, min(p.hi, +((+el.value || 0) + d * p.step).toFixed(4))); el.value = x; el.oninput(); }, row = make('span', 'step'), less = make('button', 'tb', 'Less ' + p.label, () => step(-1)), more = make('button', 'tb', 'More ' + p.label, () => step(1));
+        less.type = more.type = 'button'; less.textContent = '−'; more.textContent = '+'; row.append(less, el, more); l.append(row);
+      } else l.append(el);
+      return l;
+    }));
+    preview();
+  }
+  function openAero() {
+    endText(); closePop(); const box = $('aList');
+    if (!box.children.length) {
+      let group = '';
+      window.Aero.list.forEach(t => {
+        if (t.group !== group) { group = t.group; const h = document.createElement('h3'); h.textContent = group; box.append(h); }
+        const b = make('button', '', '', () => { pickFigure(t.id); }), cv = document.createElement('canvas'), n = make('span'); b.type = 'button'; cv.width = 240; cv.height = 135; n.textContent = t.name; b.dataset.id = t.id; b.append(cv, n); box.append(b);
+        setTimeout(() => { const f = figureItems(t.id); picture(cv, f.items.map(i => (i.w ? { ...i, w: i.w * 1.8 } : i))); }, 0);
+      });
+    }
+    $('dAero').showModal(); pickFigure(figure);
+  }
+  function addFigure() {
+    if (!made) return;
+    const items = figureItems(figure, values[figure]).items; $('dAero').close();
+    if (set.tool !== 'select') pickTool('select'); tapped = null; sel = new Set(items.map(i => i.id)); editItems([...slide().items, ...items]);
   }
 
   /* ---------- saving in this browser, files, PDF ---------- */
@@ -825,11 +889,12 @@
     };
     const item = i => {
       const o = { id: uid(), t: i.t, color: color(i.color) };
-      if (i.t === 'ink') { Object.assign(o, { w: pos(i.w), pts: i.pts.map(q => (q.length > 2 ? [...pt(q), ...q.slice(2, 4).map(num)] : pt(q))) }); for (const k of ['hl', 'pencil', 'poly']) if (i[k]) o[k] = true; if (i.off) o.off = num(i.off); if (!o.pts.length) throw new Error('empty stroke'); }
+      if (i.t === 'ink') { Object.assign(o, { w: pos(i.w), pts: i.pts.map(q => (q.length > 2 ? [...pt(q), ...q.slice(2, 4).map(num)] : pt(q))) }); for (const k of ['hl', 'pencil', 'poly']) if (i[k]) o[k] = true; if (i.off) o.off = num(i.off); if (i.poly && i.fill) o.fill = true; if (!o.pts.length) throw new Error('empty stroke'); }
       else if (i.t === 'shape') Object.assign(o, { w: pos(i.w), sh: shape(i.sh), fill: !!i.fill });
       else if (i.t === 'text') Object.assign(o, { x: num(i.x), y: num(i.y), size: pos(i.size), text: String(i.text), ...(i.a ? { a: num(i.a) } : {}) });
       else if (i.t === 'pic') { delete o.color; Object.assign(o, { src: String(i.src), x: num(i.x), y: num(i.y), w: pos(i.w), h: pos(i.h), ...(i.a ? { a: num(i.a) } : {}) }); }
       else throw new Error('unknown item');
+      if (i.grp) o.grp = String(i.grp).slice(0, 20);
       if (o.w && ['dash', 'dot'].includes(i.dash)) o.dash = i.dash;
       return o;
     };
@@ -899,6 +964,7 @@
   $('bTrash').onclick = trash;
   $('toast').lastChild.onclick = () => { $('toast').hidden = true; travel(undo, redo); };
   $('bStyle').onclick = togglePop;
+  $('bAero').onclick = openAero; $('aAdd').onclick = addFigure;
   $('bPic').onclick = () => $('picFile').click();
   $('picFile').onchange = () => { const f = $('picFile').files[0]; $('picFile').value = ''; if (f) insertPic(f); };
   $('bFinger').onclick = () => { fingers = !fingers; refreshBar(); };
@@ -940,6 +1006,7 @@
     else if (k === 'f') full(!document.body.classList.contains('full'));
     else if (KEYS[k]) { done(); pickTool('shape'); pickKind(KEYS[k]); }
     else if (k === 'i') $('bPic').click();
+    else if (k === 'm') { done(); openAero(); }
     else { const t = Object.keys(TOOLS).find(t => TOOLS[t][1].toLowerCase() === k); if (t) { done(); pickTool(t); if (t === 'shape') togglePop(); } }
   });
 

@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Slides">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header id="top">
@@ -42,7 +42,7 @@
     <button class="ib" id="bAdd2" aria-label="Add slide" title="Add slide (N)" data-i="add"></button>
     <button class="ib" id="bFull" aria-label="Full screen" title="Full screen (F)" aria-pressed="false" data-i="full"></button>
   </div>
-  <div class="g"><div id="tools"></div><button class="ib" id="bPic" aria-label="Insert a picture" title="Insert a picture (I)" data-i="pic"></button></div>
+  <div class="g"><div id="tools"></div><button class="ib" id="bPic" aria-label="Insert a picture" title="Insert a picture (I)" data-i="pic"></button><button class="ib" id="bAero" aria-label="Aerodynamics figures" title="Aerodynamics figures (M)" aria-haspopup="dialog" data-i="aero"></button></div>
   <div class="g" id="opts">
     <div id="colors" role="group" aria-label="Color"></div>
     <button class="ib wide" id="bStyle" aria-label="Thickness and line" title="Thickness and line" aria-haspopup="true" aria-expanded="false"></button>
@@ -56,6 +56,14 @@
 </footer>
 <div id="pop" role="dialog" aria-label="Tool settings" hidden></div>
 <div id="toast" role="status" hidden><span></span><button class="tb">Undo</button></div>
+<dialog id="dAero" aria-labelledby="aTitle"><form method="dialog">
+  <h2 id="aTitle">Aerodynamics figures</h2>
+  <div class="aero">
+    <div id="aList"></div>
+    <div id="aSide"><h3 id="aName"></h3><canvas id="aView" width="1120" height="630" role="img" aria-labelledby="aName" aria-describedby="aNote"></canvas><p id="aNote" role="status"></p><div id="aParams"></div></div>
+  </div>
+  <div class="row"><button class="tb" value="cancel" formnovalidate>Cancel</button><button class="tb main" id="aAdd" type="button">Add to slide</button></div>
+</form></dialog>
 <dialog id="dPdf"><form method="dialog">
   <h2>Export PDF</h2>
   <label><input type="radio" name="which" value="all" checked> All slides</label>
@@ -71,8 +79,9 @@
 </form></dialog>
 <input type="file" id="picFile" accept="image/*" hidden>
 <input type="file" id="file" accept=".json,application/json" hidden>
-<script src="js/ink-shapes.js?v=2"></script>
-<script src="js/pdf.js?v=2"></script>
-<script src="js/app.js?v=2"></script>
+<script src="js/ink-shapes.js?v=3"></script>
+<script src="js/aero.js?v=3"></script>
+<script src="js/pdf.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

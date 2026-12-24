@@ -11,6 +11,10 @@ page: no server, no account, no build step, and nothing you write leaves your co
 - Ten shapes: line, arrow, curved arrow, two triangles, rectangle, square, ellipse, circle and
   diamond. Or draw one with the pen and hold still before lifting: it turns into a clean shape.
 - Pictures: paste one, or insert it from a file or the photo library.
+- Aerodynamics figures: NACA airfoils, pressure distributions, forces, streamlines, cylinder flow,
+  boundary layers, shocks, expansion fans, diamond airfoils, nozzles and charts. Set the airfoil,
+  angle or Mach number and the figure is computed from the governing relations (`js/aero.js`; the
+  picker says which theory each one uses). A figure is a group of ordinary marks; **Ungroup** takes it apart.
 - Select marks by drawing a loop around them, then move, resize, turn, recolor, duplicate, copy,
   cut or delete them.
 - Two quick taps with a stylus switch to the eraser and back.
@@ -31,6 +35,7 @@ page: no server, no account, no build step, and nothing you write leaves your co
 | V | Select | G | Triangle |
 | K | Laser pointer | I | Insert a picture |
 | F | Full screen | N | New slide |
+| M | Aerodynamics figures | | |
 | Page Up | Previous slide | Page Down | Next slide |
 
 Ctrl (or Cmd) with Z, Shift+Z, C, X, V, D, A and S also work. Hold Shift while drawing for
