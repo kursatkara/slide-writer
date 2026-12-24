@@ -1,6 +1,7 @@
 # Third-party code
 
-`js/ink-shapes.js` recognizes hand-drawn shapes. It comes from
+`js/ink-shapes.js` recognizes and makes shapes, and `ribbon()` in `js/app.js` outlines pencil lines.
+Both come from
 [sabit-ekin/ml-to-genai](https://github.com/sabit-ekin/ml-to-genai), whose code
 is under the MIT License:
 

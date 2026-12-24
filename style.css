@@ -59,15 +59,22 @@ li[aria-current] .th { outline: 3px solid var(--accent); outline-offset: 0; }
 .g + .g { border-left: 1px solid var(--line); }
 #count { min-width: 4.2em; text-align: center; font-variant-numeric: tabular-nums; }
 #opts { min-height: 38px; }
-#colors, #widths { display: flex; }
+#colors { display: flex; }
 .sw { display: grid; place-items: center; width: 32px; height: 38px; padding: 0; border: 0; background: none; border-radius: 8px; }
 .sw i { width: 20px; height: 20px; border-radius: 50%; border: 1px solid #0004; }
 @media (prefers-color-scheme: dark) { .sw i { border-color: #fff6; } }
 .sw[aria-pressed=true] i { outline: 2.5px solid var(--accent); outline-offset: 2px; }
-#widths { margin: 0 4px; }
-#widths i { border: 0; background: currentColor; }
-#widths .sw:hover { background: var(--hover); }
-#opts .tb { padding: 5px 10px; }
+.ib.wide { width: 46px; }
+.ib.wide svg { width: 40px; height: 24px; stroke-width: 2; }
+.ib b { font-size: 19px; line-height: 1; }
+#tools { display: flex; }
+#pop { position: fixed; z-index: 4; display: flex; flex-direction: column; gap: 10px; max-width: calc(100vw - 16px); padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--chrome); box-shadow: 0 8px 28px #0003; }
+.pg > span { display: block; margin-bottom: 4px; color: var(--quiet); font-size: 13px; }
+.pr { display: flex; flex-wrap: wrap; gap: 3px; max-width: 262px; }
+.pr .ib { width: 48px; height: 44px; }
+.pr .tb { margin-right: 4px; padding: 9px 12px; }
+#selbar { position: absolute; z-index: 2; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--chrome); color: var(--text); box-shadow: 0 4px 16px #0003; }
+#selbar .tb { border: 0; padding: 9px 11px; }
 
 #toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 8px; background: #1c2523; color: #fff; z-index: 5; }
 #toast .tb { background: none; border-color: #fff6; }

@@ -5,10 +5,15 @@ page: no server, no account, no build step, and nothing you write leaves your co
 
 ## What it does
 
-- Pen (pressure-sensitive with a stylus), highlighter, eraser, text and laser pointer.
-- Lines, arrows, rectangles, ellipses and triangles. Or draw one with the pen and hold still
-  before lifting: it turns into a clean shape.
-- Select, move, resize, rotate, recolor, copy, undo and redo.
+- Pen (pressure-sensitive with a stylus), pencil with paper grain (tilt the stylus to shade),
+  highlighter, eraser, text and a red or green laser pointer. Tap a tool again for its thickness
+  and for solid, dashed or dotted lines.
+- Ten shapes: line, arrow, curved arrow, two triangles, rectangle, square, ellipse, circle and
+  diamond. Or draw one with the pen and hold still before lifting: it turns into a clean shape.
+- Pictures: paste one, or insert it from a file or the photo library.
+- Select marks by drawing a loop around them, then move, resize, turn, recolor, duplicate, copy,
+  cut or delete them.
+- Two quick taps with a stylus switch to the eraser and back.
 - As many slides as you need, on blank, ruled or grid paper.
 - Export all slides, or one, as a vector PDF.
 - The board is saved in the browser as you write. **Save copy** downloads it as a file that
@@ -18,13 +23,15 @@ page: no server, no account, no build step, and nothing you write leaves your co
 
 | Key | Action | Key | Action |
 | --- | --- | --- | --- |
-| P | Pen | L | Line |
+| P | Pen | U | Shapes |
+| B | Pencil | L | Line |
 | H | Highlighter | A | Arrow |
 | E | Eraser | R | Rectangle |
 | T | Text | O | Ellipse |
 | V | Select | G | Triangle |
-| K | Laser pointer | N | New slide |
-| F | Full screen | Page Up / Page Down | Previous / next slide |
+| K | Laser pointer | I | Insert a picture |
+| F | Full screen | N | New slide |
+| Page Up | Previous slide | Page Down | Next slide |
 
 Ctrl (or Cmd) with Z, Shift+Z, C, X, V, D, A and S also work. Hold Shift while drawing for
 squares, circles and 45° lines.
@@ -35,6 +42,9 @@ Open the page in Safari, then **Share > Add to Home Screen**. It opens without t
 and Safari does not clear its saved board after a week without visits, as it may for a page
 opened in a tab. Write with the Apple Pencil: once it touches the slide, fingers and palms no longer
 draw. **Export PDF** and **Save copy** open the share sheet, where you can pick Files or AirDrop.
+
+After changing a script or the stylesheet, raise the `?v=` number in `index.html`, so that browsers
+fetch the new files together.
 
 ## Publish
 

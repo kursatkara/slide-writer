@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Slides">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header id="top">
@@ -31,7 +31,7 @@
 <main>
   <nav id="panel" aria-label="Slides"><ol id="thumbs"></ol><button class="tb" id="bAdd">Add slide</button></nav>
   <section id="stage" aria-label="Slide">
-    <div id="slide"><canvas id="base"></canvas><canvas id="live" tabindex="0" aria-label="Drawing area"></canvas></div>
+    <div id="slide"><canvas id="base"></canvas><canvas id="live" tabindex="0" aria-label="Drawing area"></canvas><div id="selbar" role="toolbar" aria-label="Selection" hidden></div></div>
   </section>
 </main>
 <footer id="bar" role="toolbar" aria-label="Writing tools">
@@ -42,12 +42,10 @@
     <button class="ib" id="bAdd2" aria-label="Add slide" title="Add slide (N)" data-i="add"></button>
     <button class="ib" id="bFull" aria-label="Full screen" title="Full screen (F)" aria-pressed="false" data-i="full"></button>
   </div>
-  <div class="g" id="tools"></div>
+  <div class="g"><div id="tools"></div><button class="ib" id="bPic" aria-label="Insert a picture" title="Insert a picture (I)" data-i="pic"></button></div>
   <div class="g" id="opts">
     <div id="colors" role="group" aria-label="Color"></div>
-    <div id="widths" role="group" aria-label="Thickness"></div>
-    <button class="tb" id="bFill" aria-pressed="false">Fill</button>
-    <button class="tb" id="bWhole" aria-pressed="false" title="Remove the whole stroke instead of the part you pass over">Whole strokes</button>
+    <button class="ib wide" id="bStyle" aria-label="Thickness and line" title="Thickness and line" aria-haspopup="true" aria-expanded="false"></button>
   </div>
   <div class="g">
     <button class="tb" id="bFinger" aria-pressed="false" title="Let a finger draw too. Off while you write with a stylus, so your palm leaves no marks." hidden>Finger</button>
@@ -56,6 +54,7 @@
     <button class="ib" id="bTrash" aria-label="Delete selection or clear slide" data-i="trash"></button>
   </div>
 </footer>
+<div id="pop" role="dialog" aria-label="Tool settings" hidden></div>
 <div id="toast" role="status" hidden><span></span><button class="tb">Undo</button></div>
 <dialog id="dPdf"><form method="dialog">
   <h2>Export PDF</h2>
@@ -70,9 +69,10 @@
   <p>This browser keeps one board at a time. Save a copy if you want to come back to this one.</p>
   <div class="row"><button class="tb" value="cancel">Cancel</button><button class="tb" value="go">Replace</button><button class="tb main" value="save">Save copy and replace</button></div>
 </form></dialog>
+<input type="file" id="picFile" accept="image/*" hidden>
 <input type="file" id="file" accept=".json,application/json" hidden>
-<script src="js/ink-shapes.js"></script>
-<script src="js/pdf.js"></script>
-<script src="js/app.js"></script>
+<script src="js/ink-shapes.js?v=2"></script>
+<script src="js/pdf.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>
