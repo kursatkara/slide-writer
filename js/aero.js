@@ -1,6 +1,6 @@
 /* Figures for aerodynamics classes, computed from the governing relations. No page, no drawing: each figure is a list of
    marks in slide units (y down), which app.js turns into ordinary lines, arrows and text.
-     { pts, c, w, dash, fill }    a line through points      { arrow: [from, to], c, w }      { x, y, text, size, c }
+     { pts, c, w, dash, fill, area }    a line through points; area = only its inside, in a flat color      { arrow: [from, to], c, w }      { x, y, text, size, c }
    Airfoils: NACA 4- and 5-digit series and loaded coordinates, with a closed trailing edge; pressures from a linear-vortex panel method (Kuethe and Chow),
    inviscid and incompressible. Supersonic figures: exact oblique-shock and Prandtl-Meyer relations for a calorically perfect
    gas with gamma = 1.4. A figure that has no solution throws an Error with a message for the reader; one with theory = true
@@ -622,7 +622,7 @@
       if (p.lo != null) { x = Number(x); if (!isFinite(x) || x < p.lo || x > p.hi) no(`${p.label} must be from ${p.lo} to ${p.hi}.`.replace(/-/g, '−')); }
       v[p.name] = typeof x === 'string' ? x.trim() : x;
     });
-    const f = new Fig(held), note = t.make(f, v); return { marks: f.m, note, v, held: f.next };
+    const f = new Fig(held), note = t.make(f, v); return { marks: f.m, note, v, held: f.next, flow: f.flow };
   }
   // In place of a figure whose values the theory does not cover: a frame as large as the usual figure, with the values and the reason.
   function refuse(id, values, message, widthOf) {
@@ -636,6 +636,8 @@
     return f.m;
   }
   const order = [AIR, WING, POT, VOL, SUP, DUCT]; list.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
-  root.Aero = { list, build, refuse, load, calc: { foil, zeroLift, blasius, shock, fan, nu, mu, diamond, panels, naca, machOf, areaRatio, pShock, mShock, p0Shock, turn, betaMax } };
+  // for js/play.js
+  const kit = { G, K, BLUE, RED, GREEN, ORANGE, GRAY, BODY, rad, deg, range, fx, solve, stream, cut, ticks, nice, stalls, num, CODE, T0, p0, add: t => list.push(t) };
+  root.Aero = { kit, list, build, refuse, load, calc: { foil, zeroLift, blasius, shock, fan, nu, mu, diamond, panels, naca, machOf, areaRatio, pShock, mShock, p0Shock, turn, betaMax } };
   if (typeof module !== 'undefined') module.exports = root.Aero;
 })(typeof window !== 'undefined' ? window : globalThis);

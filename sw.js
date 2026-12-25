@@ -1,7 +1,7 @@
 /* Keeps the app on the device, so that it opens without a network. All files of a version are stored together or not at all,
    and pages only get files of one version. For a new version raise V here together with the ?v= numbers in index.html. */
-const V = 8, NAME = 'slide-writer-' + V;
-const FILES = [...['style.css', 'js/ink-shapes.js', 'js/eq.js', 'js/aero.js', 'js/pdf.js', 'js/app.js'].map(f => `${f}?v=${V}`), 'manifest.webmanifest', 'icon.png',
+const V = 9, NAME = 'slide-writer-' + V;
+const FILES = [...['style.css', 'js/ink-shapes.js', 'js/eq.js', 'js/aero.js', 'js/play.js', 'js/pdf.js', 'js/app.js'].map(f => `${f}?v=${V}`), 'manifest.webmanifest', 'icon.png',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/pdf-lib.min.js', 'vendor/mathjax.js',
   ...['FoxitDingbats.pfb', 'FoxitFixed.pfb', 'FoxitFixedBold.pfb', 'FoxitFixedBoldItalic.pfb', 'FoxitFixedItalic.pfb', 'FoxitSerif.pfb', 'FoxitSerifBold.pfb', 'FoxitSerifBoldItalic.pfb', 'FoxitSerifItalic.pfb', 'FoxitSymbol.pfb', 'LiberationSans-Bold.ttf', 'LiberationSans-BoldItalic.ttf', 'LiberationSans-Italic.ttf', 'LiberationSans-Regular.ttf'].map(f => 'vendor/standard_fonts/' + f)];
 const HOME = new URL('./', self.location).href;
