@@ -24,8 +24,10 @@ page: no server, no account, no build step, and nothing you write leaves your co
   stays sharp and searchable. If no page was removed, moved or repeated, links and the outline stay too.
 - As many slides as you need, on blank, ruled or grid paper.
 - Export all slides, or one, as a vector PDF. Pages of a protected PDF go in as pictures.
-- The board is saved in the browser as you write. **Save copy** downloads it, with its PDF, as a file that
-  **Open** can read on any computer.
+- Several named boards, such as one per lecture: **Boards** opens, duplicates and deletes them. They are saved
+  on the device as you write, and stay there. **Save copy** downloads the open board, with its PDF, as a file
+  that **Open** can read on any computer.
+- Works without a network after the first visit.
 
 ## Shortcuts
 
@@ -52,8 +54,13 @@ and Safari does not clear its saved board after a week without visits, as it may
 opened in a tab. Write with the Apple Pencil: once it touches the slide, fingers and palms no longer
 draw. **Export PDF** and **Save copy** open the share sheet, where you can pick Files or AirDrop.
 
-After changing a script or the stylesheet, raise the `?v=` number in `index.html`, so that browsers
-fetch the new files together.
+The home-screen app and the browser each keep their own boards. To move one, use **Save copy** and **Open**.
+
+## New versions
+
+After any change, raise the `?v=` numbers in `index.html` and `V` in `sw.js` together, to the same number, and list new
+files in `sw.js`. Devices keep the version they have until they are online; they then fetch the new one whole and offer
+to reload, or use it at the next start.
 
 ## Publish
 

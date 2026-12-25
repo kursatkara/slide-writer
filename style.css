@@ -112,6 +112,11 @@ dialog input { accent-color: var(--accent); width: 17px; height: 17px; }
 #dFoil .col input, #dFoil textarea { width: 100%; height: auto; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--chrome); color: var(--text); font: 16px/1.35 inherit; font-family: inherit; }
 #dFoil textarea { font-family: ui-monospace, monospace; font-size: 16px; resize: vertical; user-select: text; -webkit-user-select: text; } .step .tb { width: 40px; padding: 0; font-size: 18px; color: var(--text); }
 @media (max-width: 760px) { .aero { grid-template-columns: 1fr; grid-template-rows: minmax(110px, 26dvh) minmax(0, 1fr); } #aList { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } }
+#dBoards { width: min(760px, 94vw); max-height: 92dvh; overflow: hidden; } #dBoards form { display: flex; flex-direction: column; max-height: calc(92dvh - 42px); } #dBoards p { margin-bottom: 10px; } #bErr:empty { display: none; }
+#bList { list-style: none; margin: 0; padding: 3px; flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.bd { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--text); text-align: left; overflow-wrap: anywhere; } .bd:hover { background: var(--hover); } .bd[aria-current] { outline: 3px solid var(--accent); }
+.bd-p { display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; border-radius: 4px; background: #fff; border: 1px solid var(--line); } .bd > span:last-child, .bd-n { font-size: 13px; color: var(--quiet); }
+.bd-a { display: flex; justify-content: flex-end; gap: 4px; min-height: 42px; margin-top: 4px; } .tb.bad { border-color: var(--danger); color: var(--danger); } #dBoards .bd-n { margin: 12px 0 0; }
 dialog .err { color: var(--danger); margin: 8px 0 0; }
 
 body.full #top, body.full #panel { display: none; }

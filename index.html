@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Slides">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header id="top">
@@ -22,7 +22,7 @@
   <label class="paper">Paper
     <select id="paper"><option value="blank">Blank</option><option value="ruled">Ruled</option><option value="grid">Grid</option></select>
   </label>
-  <button class="tb" id="bNew">New</button>
+  <button class="tb" id="bBoards" title="Open another board, or start a new one" aria-haspopup="dialog">Boards</button>
   <button class="tb" id="bOpen" title="Open a PDF to write on, or a saved board">Open</button>
   <button class="tb" id="bSave" title="Download this board, with its PDF, as a file you can open again (Ctrl+S)">Save copy</button>
   <button class="tb main" id="bPdf">Export PDF</button>
@@ -81,16 +81,25 @@
   <p class="err" id="pdfErr" role="alert" hidden></p>
   <div class="row"><button class="tb" value="cancel" formnovalidate>Cancel</button><button class="tb main" id="goPdf" type="button">Export PDF</button></div>
 </form></dialog>
-<dialog id="dReplace"><form method="dialog">
-  <h2>Replace this board?</h2>
-  <p>This browser keeps one board at a time. Save a copy if you want to come back to this one.</p>
-  <div class="row"><button class="tb" value="cancel">Cancel</button><button class="tb" value="add" id="addPdf" hidden>Add after this slide</button><button class="tb" value="go">Replace</button><button class="tb main" value="save">Save copy and replace</button></div>
+<dialog id="dWhere"><form method="dialog">
+  <h2>Where should this PDF go?</h2>
+  <p>It can be a new board of its own, or its pages can follow the slide that is open now.</p>
+  <div class="row"><button class="tb" value="cancel">Cancel</button><button class="tb" value="add">Add after this slide</button><button class="tb main" value="new">New board</button></div>
+</form></dialog>
+<dialog id="dBoards" aria-labelledby="bdTitle"><form method="dialog">
+  <h2 id="bdTitle">Boards</h2>
+  <p>To name the open board, tap its name at the top of the page.</p>
+  <p class="err" id="bErr" role="alert"></p>
+  <p id="bNone" hidden>Nothing is saved yet. A board appears here once you write on it.</p>
+  <ul id="bList"></ul>
+  <p class="bd-n">Boards are kept only on this device. Save copy makes a backup file. <span id="bNet"></span></p>
+  <div class="row"><button class="tb" value="cancel">Close</button><button class="tb main" id="bNew" type="button">New board</button></div>
 </form></dialog>
 <input type="file" id="picFile" accept="image/*" hidden>
 <input type="file" id="file" accept=".pdf,application/pdf,.json,application/json" hidden>
-<script src="js/ink-shapes.js?v=5"></script>
-<script src="js/aero.js?v=5"></script>
-<script src="js/pdf.js?v=5"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/ink-shapes.js?v=6"></script>
+<script src="js/aero.js?v=6"></script>
+<script src="js/pdf.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>

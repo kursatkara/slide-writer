@@ -270,7 +270,7 @@
     const s = from.pop(); if (!s) return;
     to.push({ doc, cur }); sel = new Set(); show(s.doc, s.cur);
   }
-  function go(i) { endText(); tapped = null; if (g) stop(true); if (i < 0 || i >= doc.slides.length) return; cur = i; sel = new Set(); refresh(); }
+  function go(i) { endText(); tapped = null; if (g) stop(true); if (i < 0 || i >= doc.slides.length) return; cur = i; sel = new Set(); refresh(); savePlace(); }
   function addSlide() { endText(); sel = new Set(); const s = doc.slides.slice(); s.splice(cur + 1, 0, newSlide(slide().paper, slide().size)); commit({ ...doc, slides: s }, cur + 1); }
   function copySlide() { endText(); const s = doc.slides.slice(); s.splice(cur + 1, 0, { ...slide(), id: uid() }); sel = new Set(); commit({ ...doc, slides: s }, cur + 1); }
   function moveSlide(d) { endText(); const s = doc.slides.slice(), j = cur + d; if (j < 0 || j >= s.length) return; [s[cur], s[j]] = [s[j], s[cur]]; commit({ ...doc, slides: s }, j); }
@@ -285,7 +285,8 @@
     else if (slide().items.length) { editItems([]); toast('Slide cleared'); }
   }
   let toastT = 0;
-  function toast(msg, plain) { const t = $('toast'); t.firstChild.textContent = msg; t.lastChild.hidden = !!plain; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 6000); }
+  let onToast = null;
+  function toast(msg, plain, label, fn) { const t = $('toast'); t.firstChild.textContent = msg; t.lastChild.textContent = label || 'Undo'; onToast = fn || null; t.lastChild.hidden = !!plain; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, fn ? 15000 : 6000); }
 
   /* ---------- the screen ---------- */
   let px = 1;                          // CSS pixels per slide unit
@@ -758,8 +759,9 @@
 
   /* ---------- pictures ---------- */
   // Kept apart from the board, which only names them, so that saving a stroke does not write every picture again.
+  const loose = new Set();             // pictures and PDFs that could not be stored and live only in this page
   const pics = new Map();              // name -> { im, type, bytes }, or null while it is read
-  const picDb = new Promise((ok, no) => { const r = indexedDB.open('slide-writer-pics', 1); r.onupgradeneeded = () => r.result.createObjectStore('pics'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const picDb = new Promise((ok, no) => { const r = indexedDB.open('slide-writer-pics', 2); r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('pics')) r.result.createObjectStore('pics'); }; r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error); });
   picDb.catch(() => {});
   const shelf = async (mode, how) => { const q = how((await picDb).transaction('pics', mode).objectStore('pics')); return new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
   async function imageOf(blob) { const im = new Image(); im.src = URL.createObjectURL(blob); await im.decode(); return im; }
@@ -779,7 +781,7 @@
     const to = t => new Promise(ok => cv.toBlob(ok, t, 0.92)); let out = await to('image/png'); if (!clear && out.size > 6e5) out = await to('image/jpeg');
     const id = 'p' + Date.now().toString(36) + uid(), v = { type: out.type, bytes: await out.arrayBuffer() };
     pics.set(id, { im: await imageOf(out), ...v });
-    try { await shelf('readwrite', s => s.put(v, id)); } catch (e) { toast('This browser could not store the picture. It is gone when you close the page.', true); }
+    try { await shelf('readwrite', s => s.put(v, id)); } catch (e) { loose.add(id); toast('This browser could not store the picture. It is gone when you close the page.', true); }
     return id;
   }
   async function insertPic(blob, at) {
@@ -789,7 +791,7 @@
     const c = at || [W / 2, H / 2], it = { id: uid(), t: 'pic', src: id, x: max(0, min(W - w, c[0] - w / 2)), y: max(0, min(H - h, c[1] - h / 2)), w, h };
     sel = new Set([it.id]); editItems([...slide().items, it]);
   }
-  const tidyPics = async () => { const used = new Set(doc.slides.flatMap(s => [...s.items.map(i => i.src), ...(s.pdf ? [s.pdf.src] : [])])); for (const id of await shelf('readonly', s => s.getAllKeys())) if (!used.has(id) && !pics.has(id) && !books.has(id)) await shelf('readwrite', s => s.delete(id)); };
+  const tidyPics = async () => { const l = await listBoards(); if (l.some(x => !Array.isArray(x.uses))) return; const used = new Set([...l.flatMap(x => x.uses), ...usesOf(doc)]); for (const id of await shelf('readonly', s => s.getAllKeys())) if (!used.has(id) && !pics.has(id) && !books.has(id)) await shelf('readwrite', s => s.delete(id)); };
 
   /* ---------- pages of a PDF ---------- */
   // The file is stored next to the pictures. Its pages are drawn by pdf.js, loaded with the first PDF, one at a time and at the
@@ -797,7 +799,7 @@
   const books = new Map();             // name -> a promise of { bytes, pdf }
   const drawn = new Map(), queue = []; // drawn: 'name page size' -> canvas, or null when it failed
   const ROOM = 6;
-  let reader = null, busy = false;
+  let reader = null, busy = false, round = 0;
   async function readPdf(bytes) {
     reader = reader || import('../vendor/pdf.min.js').then(m => { m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', document.baseURI).href; return m; });
     try { await reader; } catch (e) { reader = null; throw e; }
@@ -806,6 +808,11 @@
   function bookOf(id) {
     if (!books.has(id)) books.set(id, shelf('readonly', s => s.get(id)).then(async v => { if (!v) throw new Error('not stored'); return { bytes: v.bytes, pdf: await readPdf(v.bytes) }; }));
     return books.get(id);
+  }
+  function forget(d) {                 // another board is opened: lets go of the pictures and PDFs it does not use
+    const use = new Set([...usesOf(d), ...loose]); round++; queue.length = 0; drawn.forEach(c => { if (c) c.width = 0; }); drawn.clear();
+    for (const [id, b] of books) if (!use.has(id)) { books.delete(id); b.then(x => x.pdf.loadingTask.destroy()).catch(() => {}); }
+    for (const [id, v] of pics) if (!use.has(id)) { pics.delete(id); if (v) URL.revokeObjectURL(v.im.src); }
   }
   async function renderPage({ src, page }, width) {
     const p = await (await bookOf(src)).pdf.getPage(page), one = p.getViewport({ scale: 1 }), viewport = p.getViewport({ scale: width / one.width }), cv = document.createElement('canvas');
@@ -826,14 +833,15 @@
     if (busy) return; busy = true;
     const now = () => { const s = slide().pdf; return s ? `${s.src} ${s.page} big` : ''; };
     while (queue.length) {
-      const i = max(0, queue.findIndex(j => j.key === now())), j = queue.splice(i, 1)[0]; let cv = null;
+      const i = max(0, queue.findIndex(j => j.key === now())), j = queue.splice(i, 1)[0], r = round; let cv = null;
       if (!j.small && !doc.slides.slice(max(0, cur - 1), cur + 2).some(s => s.pdf && `${s.pdf.src} ${s.pdf.page} big` === j.key)) continue;   // the person has gone on
-      try { cv = await renderPage(j, j.width); } catch (e) { console.error(e); }
+      try { cv = await renderPage(j, j.width); } catch (e) { if (r === round) console.error(e); }
+      if (r !== round) { if (cv) cv.width = 0; continue; }     // another board is open by now
       const old = drawn.get(j.key); if (old) old.width = 0;
       drawn.delete(j.key); drawn.set(j.key, cv);
       const big = [...drawn.keys()].filter(k => k.endsWith('big') && k !== now()); while (big.length >= ROOM) { const k = big.shift(), c = drawn.get(k); if (c) c.width = 0; drawn.delete(k); }
       if (j.key === now()) { painted = null; drawBase(); ahead(); }
-      if (j.small) for (const t of thumbs.values()) if (t.bare && t.s.pdf && t.s.pdf.src === j.src && t.s.pdf.page === j.page) { t.near = true; paintThumb(t); }
+      if (j.small) for (const t of thumbs.values()) if (t.bare && t.s.pdf && t.s.pdf.src === j.src && t.s.pdf.page === j.page) { t.near = true; paintThumb(t); if (t.s === doc.slides[0] && t.s !== face.s) savePlace(); }
     }
     busy = false;
   }
@@ -845,7 +853,7 @@
       slides.push({ ...newSlide(), size: [r1(v.width * f), r1(v.height * f), 1 / f], pdf: { src: id, page: n } });
     }
     books.set(id, Promise.resolve({ bytes, pdf }));
-    try { await shelf('readwrite', s => s.put({ type: 'application/pdf', bytes }, id)); } catch (e) { toast('This browser could not store the PDF. Its pages are gone when you close this page.', true); }
+    try { await shelf('readwrite', s => s.put({ type: 'application/pdf', bytes }, id)); } catch (e) { loose.add(id); toast('This browser could not store the PDF. Its pages are gone when you close this page.', true); }
     return { id, slides };
   }
   async function openPdf(f) {
@@ -853,10 +861,11 @@
     try { book = await addBook(await f.arrayBuffer()); }
     catch (e) { console.error(e); toast(e.name === 'PasswordException' ? 'This PDF needs a password. Save a copy without one, then open that.' : 'That PDF could not be read.', true); return; }
     $('toast').hidden = true;
-    const how = await mayReplace(true); if (!how) return;
-    sel = new Set();
+    const how = await whereTo(true); if (how !== 'add' && how !== 'new' && how !== 'here') { books.delete(book.id); return; }
+    const title = f.name.replace(/\.pdf$/i, '').slice(0, 120) || 'Untitled board'; sel = new Set();
     if (how === 'add') { const s = doc.slides.slice(); s.splice(cur + 1, 0, ...book.slides); commit({ ...doc, slides: s }, cur + 1); }
-    else commit({ title: f.name.replace(/\.pdf$/i, '').slice(0, 120) || 'Untitled board', slides: book.slides }, 0);
+    else if (how === 'here') commit({ title: doc.title === 'Untitled board' ? title : doc.title, slides: book.slides }, 0);
+    else await newBoard({ title, slides: book.slides });
   }
 
   /* ---------- copy and paste ---------- */
@@ -970,22 +979,101 @@
   }
 
   /* ---------- saving in this browser, files, PDF ---------- */
-  const db = new Promise((ok, no) => { const r = indexedDB.open('slide-writer', 1); r.onupgradeneeded = () => r.result.createObjectStore('boards'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-  db.catch(() => {});
+  /* The database holds each board as { doc, cur } under 'b:' and its name; 'index', a list of { id, title, at, n, uses, pic }
+     to show them without reading them all (at = when last changed, n = slides, uses = the pictures and PDFs it needs); and
+     'open', the board to start with. Version 2: a page from before there were several boards can no longer write here. */
+  const db = new Promise((ok, no) => {
+    const r = indexedDB.open('slide-writer', 2);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('boards')) r.result.createObjectStore('boards'); };
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error);
+  });
+  let dbNow = null; db.then(d => { dbNow = d; }).catch(() => {});
+  // Runs fn(store, out) in one transaction and gives out when all of it is written.
+  async function boards(mode, fn) {
+    const t = (dbNow || await db).transaction('boards', mode), out = {}, end = new Promise((ok, no) => { t.oncomplete = () => ok(out); t.onerror = t.onabort = () => no(t.error); });
+    fn(t.objectStore('boards'), out); return end;
+  }
   const status = t => { if ($('saved').textContent !== t) $('saved').textContent = t; };
-  let saveT = 0;
-  function save() { if (!canSave) return; status('Saving…'); clearTimeout(saveT); saveT = setTimeout(saveNow, 400); }
+  let list = null, listed;              // the index in memory, so that the last save of a closing page needs no reading
+  const listReady = new Promise(ok => { listed = ok; });
+  let board = uid(), stored = false, changed = 0;       // the open board: its name, whether it is in the database, when it was changed
+  let saveT = 0, face = { s: null, pic: '' };
+  const usesOf = d => [...new Set(d.slides.flatMap(s => [...(s.items || []).filter(i => i.t === 'pic').map(i => i.src), ...(s.pdf ? [s.pdf.src] : [])]))];
+  function faceOf(d) {                 // a small picture of the first slide
+    const t = thumbs.get(d.slides[0].id);
+    if (t && t.s === d.slides[0] && t.s !== face.s) {
+      if (t.bare && t.s.pdf) pageOf(t.s.pdf, t.cv.width, true);     // comes with a later save
+      else face = { s: t.s, pic: t.cv.toDataURL('image/jpeg', 0.75) };
+    }
+    return face.pic;
+  }
+  function save() { changed = Date.now(); if (!canSave) return; status('Saving…'); clearTimeout(saveT); saveT = setTimeout(saveNow, 400); }
+  function savePlace() { if (canSave && stored && !saveT) saveT = setTimeout(saveNow, 1500); }     // which slide is shown
   async function saveNow() {
-    clearTimeout(saveT); saveT = 0; const d = doc;
+    clearTimeout(saveT); saveT = 0; if (!canSave) return false;
+    if (!list) await listReady;
+    const d = doc, id = board, me = { id, title: d.title, at: changed, n: d.slides.length, uses: usesOf(d), pic: faceOf(d) };
     try {
-      const t = (await db).transaction('boards', 'readwrite'); t.objectStore('boards').put({ doc: d, cur }, 'current');
-      await new Promise((ok, no) => { t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); });
-      if (d === doc) status('Saved in this browser');
-    } catch (e) { status('Not saved. Use Save copy.'); }
+      const l = [...list.filter(x => x.id !== id), me];
+      const end = boards('readwrite', s => { s.put({ doc: d, cur }, 'b:' + id); s.put(id, 'open'); s.put(l, 'index'); if (s.transaction.commit) s.transaction.commit(); }); list = l; await end;
+      if (id === board) { stored = true; if (d === doc) status('Saved on this device'); }
+      return true;
+    } catch (e) { status('Not saved. Use Save copy.'); return false; }
   }
   const flush = () => { if (ed) endText(); if (saveT) saveNow(); };
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+
+  /* ---------- several boards ---------- */
+  const isEmpty = d => d.slides.every(s => !s.items.length && !s.pdf);
+  async function leave() {             // makes sure that the open board is written; false when it cannot be
+    endText(); closePop(); if (g) stop(true);
+    while (saveT) if (!(await saveNow())) { toast('This board could not be saved, so it stays open. Use Save copy, then make room by deleting a board.', true); return false; }
+    return true;
+  }
+  function enter(id, d, at, inDb, when) {
+    board = id; stored = inDb; changed = when || Date.now(); undo = []; redo = []; sel = new Set(); tapped = null; painted = null; face = { s: null, pic: '' }; $('toast').hidden = true; status('');
+    forget(d); doc = d; cur = max(0, min(at | 0, d.slides.length - 1)); refresh();
+  }
+  async function newBoard(d) { if (!(await leave())) return false; enter(uid(), d || newDoc(), 0, false); if (d) save(); return true; }
+  async function openBoard(id) {
+    if (id === board) return true;
+    if (!(await leave())) return false;
+    try {
+      const r = await boards('readonly', (s, o) => { const a = s.get('b:' + id); a.onsuccess = () => { o.v = a.result; }; });
+      const d = clean(r.v.doc), me = (await listBoards()).find(x => x.id === id) || {}; enter(id, d, r.v.cur, true, me.at); face.pic = me.pic || '';
+    } catch (e) { console.error(e); toast('That board could not be opened.', true); return false; }
+    if (canSave) boards('readwrite', s => s.put(id, 'open')).catch(() => {});
+    return true;
+  }
+  async function dropBoard(id) {       // its pictures and PDFs go when the app next starts, see tidyPics
+    if (id === board) { clearTimeout(saveT); saveT = 0; }
+    const l = list.filter(x => x.id !== id); await boards('readwrite', s => { s.delete('b:' + id); s.put(l, 'index'); }); list = l;
+    if (id !== board) return;
+    const next = (await listBoards())[0]; enter(uid(), newDoc(), 0, false); if (next) await openBoard(next.id);
+  }
+  async function twinBoard(id) {
+    const me = list.find(x => x.id === id), to = uid(), title = me.title.slice(0, 114) + ' copy', l = [...list, { ...me, id: to, title, at: Date.now() }];
+    await boards('readwrite', s => { const a = s.get('b:' + id); a.onsuccess = () => { s.put({ ...a.result, doc: { ...a.result.doc, title } }, 'b:' + to); s.put(l, 'index'); }; }); list = l;
+  }
+  // Only one tab writes, so the list in memory is right there; another tab reads it anew.
+  const listBoards = async () => (canSave && list ? list.slice() : (await boards('readonly', (s, o) => { const q = s.get('index'); q.onsuccess = () => { o.l = q.result || []; }; })).l).sort((a, b) => b.at - a.at);
+  const when = t => { const d = new Date(t), now = new Date(), day = d.toDateString() === now.toDateString(); return day ? 'Today, ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }); };
+  let asking = null;                   // the board that is about to be deleted
+  async function showBoards() {
+    let l = []; try { l = await listBoards(); } catch (e) { $('bErr').textContent = 'This browser does not let the page store boards. Use Save copy to keep your work.'; }
+    const act = fn => async () => { asking = null; try { await fn(); } catch (e) { console.error(e); $('bErr').textContent = 'That did not work. Your boards are unchanged.'; } showBoards(); };
+    $('bList').replaceChildren(...l.map(x => {
+      const li = document.createElement('li'), b = make('button', 'bd', '', async () => { if (await openBoard(x.id)) $('dBoards').close(); }), im = document.createElement(x.pic ? 'img' : 'span'), t = make('b'), n = make('span'), row = make('div', 'bd-a'), here = x.id === board;
+      b.type = 'button'; im.className = 'bd-p'; if (x.pic) { im.src = x.pic; im.alt = ''; } t.textContent = x.title; n.textContent = `${x.n} ${x.n === 1 ? 'slide' : 'slides'} · ${here ? 'open now' : when(x.at)}`; b.append(im, t, n); if (here) b.setAttribute('aria-current', 'true');
+      const put = (k, label, fn, cls) => { const a = make('button', cls || 'ib', label, fn); a.type = 'button'; if (cls) a.textContent = k; else a.innerHTML = icon(k); a.disabled = !canSave; row.append(a); };
+      if (asking === x.id) { put('Delete', `Delete ${x.title} for good`, act(() => dropBoard(x.id)), 'tb bad'); put('Keep', 'Keep this board', () => { asking = null; showBoards(); }, 'tb'); }
+      else { put('copy', `Duplicate ${x.title}`, act(() => twinBoard(x.id))); put('trash', `Delete ${x.title}`, () => { asking = x.id; showBoards(); }); }
+      li.append(b, row); return li;
+    }));
+    $('bNone').hidden = l.length > 0;
+  }
+  async function openBoards() { endText(); closePop(); asking = null; $('bErr').textContent = ''; if (saveT) await saveNow(); await showBoards(); if (!$('dBoards').open) $('dBoards').showModal(); }
 
   // A board read from a file: keep only what the app understands.
   function clean(v) {
@@ -1037,12 +1125,11 @@
     for (const id of usedBooks(doc)) { try { pdfs[id] = base64((await bookOf(id)).bytes); } catch (e) { toast('The PDF behind these slides is missing, so the copy holds only your writing.', true); } }
     return deliver(new Blob([JSON.stringify({ app: 'slide-writer', version: 2, ...doc, pics: files, pdfs })], { type: 'application/json' }), fileName('.slides.json'));
   }
-  // Resolves to true, to false, or to 'add' when a PDF should go into the board that is open.
-  function mayReplace(pdf) {
-    endText();
-    if (doc.slides.every(s => !s.items.length && !(pdf && s.pdf))) return Promise.resolve(true);
-    const d = $('dReplace'); $('addPdf').hidden = !pdf; d.returnValue = 'cancel'; d.showModal();
-    return new Promise(ok => d.addEventListener('close', async () => { if (d.returnValue === 'save') await saveCopy(); ok(d.returnValue === 'add' ? 'add' : d.returnValue === 'go' || d.returnValue === 'save'); }, { once: true }));
+  // Where an opened file goes: 'here' when nothing is written yet, otherwise 'new' or, for a PDF, 'add' as the person likes.
+  function whereTo(pdf) {
+    endText(); if (isEmpty(doc)) return Promise.resolve('here'); if (!pdf) return Promise.resolve('new');
+    const d = $('dWhere'); d.returnValue = 'cancel'; d.showModal();
+    return new Promise(ok => d.addEventListener('close', () => ok(d.returnValue), { once: true }));
   }
   async function openFile(f) {
     if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { openPdf(f); return; }
@@ -1053,7 +1140,7 @@
       const ids = {}; for (const id of usedBooks(next)) if (typeof (v.pdfs || {})[id] === 'string') ids[id] = await addBook(unbase64(v.pdfs[id]).buffer);
       next.slides = next.slides.map(s => { if (!s.pdf) return s; const b = ids[s.pdf.src], o = b && b.slides[s.pdf.page - 1]; if (o) return { ...s, size: o.size, pdf: o.pdf }; const t = { ...s }; delete t.pdf; return t; });
     } catch (e) { toast('That file is not a PDF or a Slide Writer board.', true); return; }
-    if (await mayReplace()) { sel = new Set(); commit(next, 0); }
+    if (await whereTo() === 'here') { sel = new Set(); commit(next, 0); } else await newBoard(next);
   }
   async function exportPdf() {
     const which = document.querySelector('[name=which]:checked').value, err = $('pdfErr'); err.hidden = true;
@@ -1087,7 +1174,8 @@
   $('title').oninput = () => { doc = { ...doc, title: $('title').value.trim() || 'Untitled board' }; document.title = `${doc.title} · Slide Writer`; save(); };
   $('title').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') live.focus(); };
   $('paper').onchange = () => { const v = $('paper').value; endText(); commit({ ...doc, slides: doc.slides.map((s, i) => (i === cur ? { ...s, paper: v } : s)) }); live.focus(); };
-  $('bNew').onclick = async () => { if (await mayReplace()) { sel = new Set(); commit(newDoc(), 0); } };
+  $('bBoards').onclick = openBoards;
+  $('bNew').onclick = async () => { if (await newBoard()) { $('dBoards').close(); live.focus(); } };
   $('bOpen').onclick = () => $('file').click();
   $('file').onchange = () => { const f = $('file').files[0]; $('file').value = ''; if (f) openFile(f); };
   $('bSave').onclick = saveCopy;
@@ -1098,7 +1186,7 @@
   $('bPrev').onclick = () => go(cur - 1); $('bNext').onclick = () => go(cur + 1);
   $('bUndo').onclick = () => travel(undo, redo); $('bRedo').onclick = () => travel(redo, undo);
   $('bTrash').onclick = trash;
-  $('toast').lastChild.onclick = () => { $('toast').hidden = true; travel(undo, redo); };
+  $('toast').lastChild.onclick = () => { $('toast').hidden = true; onToast ? onToast() : travel(undo, redo); };
   $('bStyle').onclick = togglePop;
   $('bAero').onclick = openAero; $('aAdd').onclick = addFigure; $('fUse').onclick = useFoil; $('fPick').onclick = () => $('fFile').click(); $('fFile').onchange = e => { readFoil(e.target.files[0]); e.target.value = ''; };
   $('bPic').onclick = () => $('picFile').click();
@@ -1146,6 +1234,26 @@
     else { const t = Object.keys(TOOLS).find(t => TOOLS[t][1].toLowerCase() === k); if (t) { done(); pickTool(t); if (t === 'shape') togglePop(); } }
   });
 
+  /* ---------- without a network ---------- */
+  // sw.js keeps a whole version of the app on the device. A newer one is fetched beside it when there is a network, and used
+  // from the next start, or at once when the person taps Reload.
+  async function offline() {
+    if (!('serviceWorker' in navigator) || !/^http/.test(location.protocol)) return;
+    let asked = false; const sw = navigator.serviceWorker, had = !!sw.controller;
+    sw.addEventListener('controllerchange', () => { if (asked) location.reload(); });
+    const use = async w => { if (!(await leave())) return; asked = true; w.postMessage('use'); };
+    try {
+      const r = await sw.register('sw.js', { updateViaCache: 'none' });
+      if (r.waiting && had && !undo.length && !saveT) { use(r.waiting); return; }
+      const offer = w => toast('A new version of Slide Writer is ready.', false, 'Reload', () => use(w));
+      const watch = w => { if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && sw.controller) offer(w); }); };
+      if (r.waiting && had) offer(r.waiting);
+      watch(r.installing); r.addEventListener('updatefound', () => watch(r.installing));
+      let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 36e5) { last = Date.now(); r.update().catch(() => {}); } });
+      await sw.ready; $('bNet').textContent = 'This device can open Slide Writer without Wi-Fi.';
+    } catch (e) { /* not available, such as in a private window: the app then needs a network to open */ }
+  }
+
   /* ---------- start ---------- */
   async function lock() {              // one tab at a time writes to the saved board
     if (!navigator.locks) return true;
@@ -1156,11 +1264,21 @@
     new ResizeObserver(fit).observe($('stage'));
     canSave = await lock(); $('lockNote').hidden = canSave;
     try {
-      const r = (await db).transaction('boards').objectStore('boards').get('current');
-      const v = await new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-      if (v && !undo.length) { doc = clean(v.doc); cur = max(0, min(v.cur | 0, doc.slides.length - 1)); }
-    } catch (e) { /* nothing saved yet, or storage is off: start with an empty board */ }
-    refresh(); if (canSave) tidyPics().catch(() => {});
+      // The one board from before there were several becomes the first in the list.
+      const r = await boards('readwrite', (s, o) => {
+        const a = s.get('index'), b = s.get('current'), c = s.get('open');
+        c.onsuccess = () => {
+          o.open = c.result; o.l = a.result || []; const v = b.result; if (!v) return;
+          const id = uid(), slides = v.doc.slides; s.put(v, 'b:' + id); s.delete('current');
+          s.put(o.l = [...o.l, { id, title: v.doc.title || 'Untitled board', at: Date.now(), n: slides.length, uses: usesOf(v.doc), pic: '' }], 'index'); if (!o.open) s.put(o.open = id, 'open');
+        };
+      });
+      list = r.l; listed();
+      if (r.open && !undo.length && !stored && !saveT) { const l = await listBoards(); await openBoard(l.some(x => x.id === r.open) ? r.open : (l[0] || { id: board }).id); }
+      if (stored && !face.pic) savePlace();
+      if (canSave) tidyPics().catch(() => {});
+    } catch (e) { console.error(e); if (!list) list = []; listed(); }   // storage is off: start with an empty board
+    refresh(); offline();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   })();
 })();
