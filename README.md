@@ -19,11 +19,12 @@ page: no server, no account, no build step, and nothing you write leaves your co
   where the theory has no answer, such as a detached shock, the figure says so. A figure is a group of ordinary marks; **Ungroup** takes it apart.
 - Playgrounds: experiments for class that fill a slide. A **low-speed wind tunnel** (contraction, manometer, airfoil) a
   **supersonic wind tunnel** (start-up, second throat, swallowed shock), a **shock tube** (x–t diagram,
-  reflection) and a **finite wing** (aspect ratio, taper, wake, induced drag). Move the sliders or press **Start up**.
+  reflection),
+  a **finite wing** (aspect ratio, taper, wake, induced drag) and a **boundary layer** (transition, trips, separation). Move the sliders or press **Start up**.
   **Tutorial** walks through the idea step by step. **Ask the class** puts a question, takes their guess and then shows the
   answer. **Compare** keeps case A in gray while you change case B. **Tap to explain** gives the equation with its numbers
   at any point, and can keep it on the slide. Write over them, and export what you see.
-  Each states its model on the slide. `#lowspeed`, `#supersonic`, `#shocktube` or `#finitewing` after the address opens one directly.
+  Each states its model on the slide. `#lowspeed`, `#supersonic`, `#shocktube`, `#finitewing` or `#boundarylayer` after the address opens one directly.
 - Equations: type LaTeX, or pick from a list for aerodynamics (conservation laws, thin airfoil theory, finite wings,
   boundary layers, isentropic flow, shocks). They stay sharp at any size and in the PDF. Tap **Edit** on a selected one
   to change it. `align`, `\bm`, `\mathcal`, `\overline` and most of amsmath work; packages and `\ref` do not.

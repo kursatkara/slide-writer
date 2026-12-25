@@ -420,7 +420,7 @@
     const old = Object.keys(wings); if (old.length > 60) delete wings[old[0]];
     return (wings[key] = { al, A, chord, gam, wash, cross, cdi, e: v.CL ? v.CL * v.CL / (PI * v.AR * cdi) : 1, slope: PI * v.AR * a[0], cl: t => 2 * gam(t) / chord(t), oval });
   }
-  const SPAN = { 'Circulation': ['Γ/(bV_∞)', 3], 'Section lift c_l': ['c_l', 2], 'Induced angle': ['α_i, degrees', 1] };
+  const SPAN = { 'Circulation': ['Γ/(bV_∞)', 3], 'Section lift cl': ['c_l', 2], 'Induced angle': ['α_i, degrees', 1] };
   add({
     id: 'finitewing', group: 'Playgrounds', name: 'Finite wing',
     params: [num('AR', 'Aspect ratio b²/S', 8, 4, 20, 0.5), num('taper', 'Taper ratio ct/cr', 0.4, 0.05, 1, 0.05, [0.05, 1, 0.01]), num('CL', 'Lift coefficient CL', 0.5, 0, 1.2, 0.05, [0, 1.2, 0.01]), num('twist', 'Tip twist, degrees', 0, -6, 6, 0.5),
@@ -435,7 +435,7 @@
         { name: 'Twice the aspect ratio', ask: 'The aspect ratio goes from 6 to 12 at the same CL. What happens to the induced drag coefficient?', pick: ['It stays', 'It halves', 'It falls to a quarter'], right: 1, from: { AR: 6, taper: 0.4, twist: 0, CL: 0.5, shape: 'Tapered', plot: 'Induced angle' }, set: { AR: 12, taper: 0.4, twist: 0, CL: 0.5, shape: 'Tapered', plot: 'Induced angle' }, vs: true, then: 'It halves: CDi = CL²/(π e AR). The tips are farther apart, so the downwash on the wing is smaller.' },
         { name: 'Twice the lift', ask: 'The same wing flies at CL = 1.0 instead of 0.5. What happens to the induced drag coefficient?', pick: ['×2', '×4', '×8'], right: 1, from: { AR: 8, taper: 0.4, twist: 0, CL: 0.5, shape: 'Tapered', plot: 'Induced angle' }, set: { AR: 8, taper: 0.4, twist: 0, CL: 1, shape: 'Tapered', plot: 'Induced angle' }, vs: true, then: 'Four times. The lift doubles, and the angle by which the downwash tilts it doubles too. That is why slow flight costs induced drag.' },
         { name: 'The best taper', ask: 'An untwisted wing with straight edges, AR = 8. Which taper ratio gives the least induced drag?', pick: ['1.0, rectangular', 'About 0.4', '0.05, pointed'], right: 1, from: { AR: 8, taper: 1, twist: 0, CL: 0.5, shape: 'Tapered', plot: 'Circulation' }, set: { AR: 8, taper: 0.4, twist: 0, CL: 0.5, shape: 'Tapered', plot: 'Circulation' }, vs: true, then: 'About 0.4: its lift distribution is closest to the elliptic one, the orange dotted line, and e is about 0.99.' },
-        { name: 'Where it stalls', ask: 'A strongly tapered wing, taper 0.1. Where does a section reach its stall cl first as the angle grows?', pick: ['At the root', 'Toward the tips', 'Everywhere at once'], right: 1, from: { AR: 8, taper: 0.1, twist: 0, CL: 0.8, shape: 'Tapered', plot: 'Circulation' }, set: { AR: 8, taper: 0.1, twist: 0, CL: 0.8, shape: 'Tapered', plot: 'Section lift c_l' }, then: 'Toward the tips, where the ailerons are. The small chord there must carry its share at a high cl. Washout, a negative tip twist, moves the peak inboard.' },
+        { name: 'Where it stalls', ask: 'A strongly tapered wing, taper 0.1. Where does a section reach its stall cl first as the angle grows?', pick: ['At the root', 'Toward the tips', 'Everywhere at once'], right: 1, from: { AR: 8, taper: 0.1, twist: 0, CL: 0.8, shape: 'Tapered', plot: 'Circulation' }, set: { AR: 8, taper: 0.1, twist: 0, CL: 0.8, shape: 'Tapered', plot: 'Section lift cl' }, then: 'Toward the tips, where the ailerons are. The small chord there must carry its share at a high cl. Washout, a negative tip twist, moves the peak inboard.' },
         { name: 'Angle of attack', ask: 'Two wings at the same CL, AR = 5 and AR = 20. Which one needs the larger angle of attack?', pick: ['AR = 5', 'AR = 20', 'The same'], right: 0, from: { AR: 5, taper: 0.4, twist: 0, CL: 0.6, shape: 'Tapered', plot: 'Induced angle' }, set: { AR: 20, taper: 0.4, twist: 0, CL: 0.6, shape: 'Tapered', plot: 'Induced angle' }, vs: true, then: 'AR = 5. The downwash takes away the induced angle αi, and the wing must make up for it. Its lift curve is less steep.' }
       ],
       lesson: [
@@ -491,5 +491,133 @@
     }
   });
 
-  A.plays = { lowSpeed, limits, state, duct, burst, gasAt, carried, wing };
+  /* ---------- a boundary layer ---------- */
+  /* Along a surface with the outer speed ue(s) of inviscid flow; lengths over L, c or D and speeds over V. Laminar: Thwaites, with
+     the fits of Cebeci and Bradshaw. Transition: Michel's criterion, a trip, or a laminar separation bubble. Turbulent: Head's
+     entrainment method with the Ludwieg-Tillmann friction law; separation at H = 2.4. After laminar separation the layer is taken
+     to reattach as a turbulent one when Re_delta* is above 500 there (Owen and Klanfer), else it stays off. On an airfoil the march ends
+     at x/c = 0.975, before the inviscid stagnation point of the trailing edge, where the method means nothing. */
+  const H1of = H => (H <= 1.6 ? 3.3 + 0.8234 * (H - 1.1) ** -1.287 : 3.3 + 1.5501 * (H - 0.6778) ** -3.064), Hof = h => (h <= 3.32 ? 3 : h >= H1of(1.6) ? 1.1 + (0.8234 / (h - 3.3)) ** (1 / 1.287) : 0.6778 + (1.5501 / (h - 3.3)) ** (1 / 3.064));
+  const drag2 = (H, Rt) => 0.246 * 10 ** (-0.678 * H) * max(Rt, 20) ** -0.268;
+  function march(line, Re, trip) {     // line = [{ s, x, y, u }] from the start, x = the coordinate that is shown (0 to 1)
+    const N = line.length, du = line.map((q, i) => { const a = line[max(0, i - 1)], b = line[min(N - 1, i + 1)]; if (!i || i === N - 1) return (b.u - a.u) / (b.s - a.s); const h = q.s - a.s, k = b.s - q.s; return ((q.u - a.u) / h * k + (b.u - q.u) / k * h) / (h + k); });
+    const out = [], nu = 1 / Re, SUB = 6; let I = 0, turn = null, how = '', off = null, bubble = null, t = 0, H = 0, h1 = 0, lam = true;
+    const turbulent = (q, why) => { lam = false; turn = q.x; how = why; H = 1.4; h1 = H1of(H); };
+    const note = (q, d) => { const Rt = q.u * t * Re; let cf, l = 0; if (lam) { l = max(-0.09, min(0.25, t * t * d * Re)); cf = 2 * (l >= 0 ? 0.22 + 1.57 * l - 1.8 * l * l : 0.22 + 1.402 * l + 0.018 * l / (0.107 + l)) / max(Rt, 1e-9); H = l >= 0 ? 2.61 - 3.75 * l + 5.24 * l * l : 2.088 + 0.0731 / (0.14 + l); } else cf = drag2(H, Rt);
+      const L = l < 0 ? 12 * l / 0.09 : 12 * min(1, l / 0.095), d99 = lam ? t / (37 / 315 - L / 945 - L * L / 9072) : t * (h1 + H); out.push({ ...q, d, t, H, cf: max(0, cf), lam, l, L, Rt, Rx: q.u * q.s * Re, d99 }); };
+    const flat = line[0].u > 0.5; t = flat ? 0 : sqrt(0.075 * nu / du[0]); note(line[0], du[0]);
+    for (let i = 1; i < N && off == null; i++) {
+      const a = line[i - 1], b = line[i], ds = (b.s - a.s) / SUB;
+      for (let j = 1; j <= SUB; j++) {
+        const f = j / SUB, q = { s: a.s + (b.s - a.s) * f, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, u: a.u + (b.u - a.u) * f }, d = du[i - 1] + (du[i] - du[i - 1]) * f, um = q.u - (b.u - a.u) / SUB / 2;
+        if (lam) {
+          I += um ** 5 * ds; t = sqrt(0.45 * nu * I / q.u ** 6); if (!flat && i < 2) t = max(t, sqrt(0.075 * nu / du[0])); const Rt = q.u * t * Re, Rx = q.u * q.s * Re;
+          if (trip < 1 && q.x >= trip) turbulent(q, 'trip'); else if (t * t * d * Re < -0.09) { if (Rt * 3.55 > 500) { bubble = q.x; turbulent(q, 'bubble'); } else { off = q.x; note(q, d); break; } } else if (Rt > 1.174 * (1 + 22400 / Rx) * Rx ** 0.46 && Rx > 1e4) turbulent(q, 'natural');
+        } else {                       // Head, by the midpoint rule
+          const go = (t, e, u) => { const h = Hof(e / (u * t)); return [drag2(h, u * t * Re) / 2 - (h + 2) * t / u * d, u * 0.0306 * max(0.02, e / (u * t) - 3) ** -0.6169]; };
+          const u0 = q.u - (b.u - a.u) / SUB, e = h1 * u0 * t, k = go(t, e, u0), m = go(t + k[0] * ds / 2, e + k[1] * ds / 2, um), T = t + m[0] * ds; h1 = (e + m[1] * ds) / (q.u * T); t = T; H = Hof(h1); if (H >= 2.4) { off = q.x; note(q, d); break; }
+        }
+      }
+      if (off == null) note(b, du[i]);
+    }
+    return { out, turn, how, off, bubble, end: out[out.length - 1] };
+  }
+  const airs = {};
+  function layer(v) {                  // { top, low, cd, place(x, up) } for a plate, an airfoil or a cylinder
+    const key = [v.body, v.code, v.a, v.Re, v.trip].join('|'); if (airs[key]) return airs[key]; const Re = 10 ** v.Re; let top, low = null, cd = null, P = null;
+    if (v.body === 'Flat plate') { top = march(range(121, i => { const x = (i / 120) ** 2; return { s: x, x, y: 0, u: 1 }; }), Re, v.trip); cd = 2 * top.end.t; }
+    else if (v.body === 'Cylinder') top = march(range(181, i => ({ s: i * PI / 360, x: i / 180, y: 0, u: 2 * sin(i * PI / 180) || 0 })).slice(0, 180), Re, v.trip);
+    else {
+      P = C.panels(v.code, rad(v.a)); const p = P.pts, n = p.length; let z = 0; p.forEach((q, i) => { if (q.x < 0.3 && q.cp > p[z].cp) z = i; });
+      const side = k => { const l = []; let s = 0; for (let i = z + k; i >= 0 && i < n; i += k) { const q = p[i], b = p[i - k]; s += hypot(q.x - b.x, q.y - b.y); l.push({ s, x: q.x, y: q.y, u: sqrt(max(0, 1 - q.cp)) }); } const o = l[0].s - l[0].u * (l[1].s - l[0].s) / (l[1].u - l[0].u); l.forEach(q => { q.s -= o; }); return march([{ s: 0, x: p[z].x, y: p[z].y, u: 0 }, ...l.filter(q => q.x < 0.975 || q.s < 0.5)], Re, v.trip); };
+      top = side(1); low = side(-1); const wake = q => 2 * q.end.t * q.end.u ** ((q.end.H + 5) / 2); if (top.off == null && low.off == null) cd = wake(top) + wake(low);      // Squire and Young
+    }
+    const old = Object.keys(airs); if (old.length > 60) delete airs[old[0]]; return (airs[key] = { top, low, cd, P, Re });
+  }
+  const profile = (q, e) => (e >= 1 ? 1 : q.lam ? 2 * e - 2 * e ** 3 + e ** 4 + q.L / 6 * e * (1 - e) ** 3 : e ** ((q.H - 1) / 2));      // u/ue at y/delta: Pohlhausen's quartic, or a power law
+  const ALONG = { 'Skin friction cf': ['c_f', q => q.cf * q.u * q.u], 'Shape factor H': ['H', q => q.H], 'Thickness δ': ['δ', q => q.d99], 'Edge speed': ['u_e/V_∞', q => q.u] }, HOWS = { trip: 'by the trip', natural: 'natural', bubble: 'in a bubble' };
+  add({
+    id: 'boundarylayer', group: 'Playgrounds', name: 'Boundary layer',
+    params: [{ name: 'body', label: 'Surface', v: 'Airfoil', of: ['Flat plate', 'Airfoil', 'Cylinder'] }, num('Re', 'log₁₀ of the Reynolds number', 6, 4, 7.5, 0.1, [4, 7.5, 0.02]), num('trip', 'Trip at (1 = no trip)', 1, 0.02, 1, 0.02, [0.02, 1, 0.01]), num('a', 'α, degrees (airfoil)', 4, -4, 14, 0.5), { ...CODE, v: '0012' }, { name: 'plot', label: 'Plot along the surface', v: 'Skin friction cf', of: Object.keys(ALONG) }],
+    play: {
+      about: 'Follow the layer along a plate, an airfoil or a cylinder: laminar, then turbulent, then perhaps separated. Trip it, or change the Reynolds number.',
+      runs: [
+        { name: 'Raise Re', path: v => [{ set: { Re: 4.5 }, s: 1 }, { set: { Re: 7.5 }, s: 8 }, { set: { Re: v.Re }, s: 1.5 }] },
+        { name: 'Move the trip', path: v => [{ set: { trip: 0.99 }, s: 0.5 }, { set: { trip: 0.02 }, s: 6 }, { set: { trip: v.trip }, s: 1.5 }] }
+      ],
+      steps: [
+        { name: 'Thickness', ask: 'A laminar layer on a flat plate. Re goes from 10⁴ to 10⁶. What happens to its thickness δ/L at the end?', pick: ['A tenth', 'A hundredth', 'It grows'], right: 0, from: { body: 'Flat plate', Re: 4, trip: 1, plot: 'Thickness δ' }, set: { body: 'Flat plate', Re: 6, trip: 1, plot: 'Thickness δ' }, vs: true, then: 'A tenth: δ/L = 5/√Re for a laminar layer. The higher the Reynolds number, the thinner the layer.' },
+        { name: 'Friction', ask: 'The same plate at Re = 10⁶, once laminar and once tripped at the front. How much friction does the turbulent layer make?', pick: ['Less', 'The same', 'About three times'], right: 2, from: { body: 'Flat plate', Re: 6, trip: 1, plot: 'Skin friction cf' }, set: { body: 'Flat plate', Re: 6, trip: 0.02, plot: 'Skin friction cf' }, vs: true, then: 'About three times. Mixing brings fast air close to the wall, so the profile is fuller and steeper there.' },
+        { name: 'The golf ball', ask: 'A cylinder at Re = 5 × 10⁴. We trip the layer with a wire near the front. What does the separation point do?', pick: ['Moves forward', 'Stays', 'Moves back'], right: 2, from: { body: 'Cylinder', Re: 4.7, trip: 1, plot: 'Skin friction cf' }, set: { body: 'Cylinder', Re: 4.7, trip: 0.2, plot: 'Skin friction cf' }, vs: true, then: 'It moves back, here by 26°. The turbulent layer holds on longer against rising pressure, the wake narrows and pressure drag falls. Dimples do this.' },
+        { name: 'Angle of attack', ask: 'An airfoil at Re = 10⁶ goes from α = 0 to 6°. What does transition on the upper side do?', pick: ['Moves forward', 'Stays', 'Moves back'], right: 0, from: { body: 'Airfoil', code: '0012', a: 0, Re: 6, trip: 1, plot: 'Edge speed' }, set: { body: 'Airfoil', code: '0012', a: 6, Re: 6, trip: 1, plot: 'Edge speed' }, vs: true, then: 'Forward, almost to the nose. The suction peak is followed by rising pressure, and that destabilizes the laminar layer.' },
+        { name: 'A small drone', ask: 'The same airfoil at α = 4°, but Re falls from 10⁶ to 3 × 10⁴, as on a small drone. What happens on the upper side?', pick: ['Less friction, all is well', 'The layer separates early'], right: 1, from: { body: 'Airfoil', code: '0012', a: 4, Re: 6, trip: 1, plot: 'Shape factor H' }, set: { body: 'Airfoil', code: '0012', a: 4, Re: 4.5, trip: 1, plot: 'Shape factor H' }, then: 'It separates early, still laminar, near x/c = 0.27, and does not come back. Small airfoils use trips or thin sections against this.' }
+      ],
+      lesson: [
+        { say: 'Air sticks to the wall. The speed grows from zero to its outer value in a thin layer. On this plate it is laminar, drawn blue, and grows like √x.', set: { body: 'Flat plate', Re: 6, trip: 1, plot: 'Thickness δ' } },
+        { say: 'Trip the layer and it turns turbulent, drawn orange. It grows faster, and its profile is fuller. Compare the two profiles at the right.', set: { body: 'Flat plate', Re: 6, trip: 0.3, plot: 'Thickness δ' } },
+        { say: 'The fuller profile is steeper at the wall, so the friction jumps up at transition.', set: { body: 'Flat plate', Re: 6, trip: 0.3, plot: 'Skin friction cf' } },
+        { say: 'On a cylinder the outer flow speeds up to 90° and then slows. The rising pressure stops the slow air near the wall: the friction falls to zero and the layer separates.', set: { body: 'Cylinder', Re: 4.7, trip: 1, plot: 'Skin friction cf' } },
+        { say: 'At a higher Reynolds number the layer turns turbulent as it leaves, comes back and stays on longer. This is the drag crisis: a narrower wake, less pressure drag.', from: { body: 'Cylinder', Re: 4.7, trip: 1, plot: 'Skin friction cf' }, set: { body: 'Cylinder', Re: 6, trip: 1, plot: 'Skin friction cf' }, vs: true },
+        { say: 'An airfoil has it all: laminar at the nose, transition, and rising pressure toward the trailing edge. The shape factor H shows how close separation is.', set: { body: 'Airfoil', code: '0012', a: 4, Re: 6, trip: 1, plot: 'Shape factor H' } }
+      ]
+    },
+    make(f, v) {
+      const s = layer(v), old = v.ref && layer(v.ref), foil = v.body === 'Airfoil', round = v.body === 'Cylinder', L = 90, W = 920, unit = foil ? 860 : round ? 290 : W, { top } = s, a = foil ? rad(v.a) : 0, LAM = '#cfe1fb', TUR = '#ffdcbc', T = '#c25a00';
+      const o = foil ? [110 + unit * 0.25, 262] : round ? [500, 242] : [L, 380], put = (q, k = 1) => (round ? [o[0] - unit / 2 * cos(q.x * PI), o[1] - k * unit / 2 * sin(q.x * PI)] : foil ? [o[0] + unit * ((q.x - 0.25) * cos(a) + q.y * sin(a)), o[1] - unit * (q.y * cos(a) - (q.x - 0.25) * sin(a))] : [L + W * q.x, o[1]]);
+      const thick = max(...[s, ...(old && v.ref.body === v.body ? [old] : [])].flatMap(z => [z.top, z.low]).filter(Boolean).flatMap(z => z.out.map(q => q.d99))) * unit, k = [1, 1.5, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70].reduce((b, z) => (z * thick <= (round ? 42 : 105) ? z : b), 1);
+      // the layer on one side: k = 1 above and -1 below
+      const side = (run, up) => { const p = run.out.map(q => put(q, up)), nor = p.map((q, i) => { const b = p[max(0, i - 1)], c = p[min(p.length - 1, i + 1)], l = hypot(c[0] - b[0], c[1] - b[1]) || 1; return [up * (c[1] - b[1]) / l, -up * (c[0] - b[0]) / l]; }); return { run, up, p, nor, rim: p.map((q, i) => [q[0] + nor[i][0] * run.out[i].d99 * unit * k, q[1] + nor[i][1] * run.out[i].d99 * unit * k]) }; };
+      const sides = [side(top, 1), ...(foil ? [side(s.low, -1)] : round ? [side(top, -1)] : [])], gone = [];
+      sides.forEach(({ run, up, p, nor, rim }) => {
+        const j = run.out.findIndex(q => !q.lam), cutAt = j < 0 ? p.length - 1 : j, both = (i0, i1) => [...p.slice(i0, i1 + 1), ...rim.slice(i0, i1 + 1).reverse()];
+        if (cutAt > 0) f.line(both(0, cutAt), { c: LAM, w: 0.1, area: true }); if (j >= 0 && j < p.length - 1) f.line(both(j, p.length - 1), { c: TUR, w: 0.1, area: true });
+        f.line(rim.slice(0, cutAt + 1), { c: BLUE, w: 2.5 }); if (j >= 0) f.line(rim.slice(j), { c: T, w: 2.5 });
+        if (run.off != null) { const e = p.length - 1, t = [-up * nor[e][1], up * nor[e][0]], A = Math.atan2(-t[1], t[0]); let q = rim[e]; const l = [p[e], q]; for (let i = 1; i <= 24; i++) { const b = A * max(0, 1 - i / 14); q = [q[0] + 11 * cos(b), q[1] - 11 * sin(b)]; if (q[0] > 1040) break; l.push(q); } f.line(l, { c: RED, w: 3, dash: 'dash' }); gone.push({ up, l, at: p[e] }); }
+      });
+      if (round) f.line(range(73, i => [o[0] + unit / 2 * cos(i * PI / 36), o[1] + unit / 2 * sin(i * PI / 36)]), BODY); else if (foil) f.line(C.foil(v.code).outline(100).map(([x, y]) => put({ x, y })), BODY); else f.line([[L, o[1] + 4], [L + W, o[1] + 4]], { w: 8 });
+      const S = sides[0], name = foil ? 'x/c' : round ? 'θ' : 'x/L', say = x => (round ? `${fx(x * 180, 0)}°` : fx(x, 2)), near = x => S.run.out.reduce((b, q, i) => (abs(q.x - x) < abs(S.run.out[b].x - x) ? i : b), 0);
+      (round ? [0.2, 0.35, 0.5, 0.63] : [0.1, 0.25, 0.45, 0.65, 0.85]).forEach(x => { const i = near(x), q = S.run.out[i]; if (abs(q.x - x) > 0.04 || i < 2) return; const [m, c] = [S.nor[i], S.p[i]], t = [-m[1], m[0]], g = range(11, j => { const e = j / 10, h = e * q.d99 * unit * k, u = 46 * profile(q, e); return [c[0] + m[0] * h + t[0] * u, c[1] + m[1] * h + t[1] * u]; }); f.line([c, S.rim[i]], { w: 1.5, c: GRAY }).line(g, { w: 2.5, c: q.lam ? BLUE : T }); });
+      const mark = (x, c) => { const i = near(x); f.dot(S.p[i], { c, w: 11 }); };
+      if (top.turn != null) mark(top.turn, T); if (top.off != null) mark(top.off, RED);
+      f.text(60, 26, { 'Flat plate': 'Flat plate', Airfoil: `NACA ${v.code}`.replace('NACA @', ''), Cylinder: 'Cylinder' }[v.body] + `, layer drawn ${k > 1 ? `${k} times as thick` : 'to scale'}`, { at: 0, size: 26 });
+      const y9 = 455; f.dot([L + 6, y9], { c: BLUE, w: 9 }).text(L + 22, y9, 'Laminar', { at: 0, size: 24, c: BLUE }).dot([L + 146, y9], { c: T, w: 9 }).text(L + 162, y9, top.turn == null ? 'Turbulent: none here' : `Turbulent from ${name} = ${say(top.turn)}`, { at: 0, size: 24, c: T }).dot([L + 510, y9], { c: RED, w: 9 }).text(L + 526, y9, top.off == null ? 'Separation: none' : `Separation at ${name} = ${say(top.off)}`, { at: 0, size: 24, c: RED });
+      // along the surface
+      const [label, val] = ALONG[v.plot], shown = z => z.top.out.filter(q => q.x > 0.03 || v.plot === 'Edge speed').map(val), hi = f.reach(0, max(1e-4, ...shown(s), ...(old ? shown(old) : [])) * 1.05), st = nice(hi / 3.5), Q = f.axes({ x: L, y: 540, w: W, h: 235, xr: [0, 1], yr: [0, hi], xt: [], yt: range(Math.floor(hi / st + 1e-9) + 1, i => i * st), dy: max(0, -Math.floor(Math.log10(st) + 1e-9)), xl: name, yl: '' }), clip = q => Q(q.x, min(hi, val(q)));
+      range(6, i => i / 5).forEach(x => { const q = Q(x, 0); f.line([q, [q[0], q[1] + 9]], { w: 3 }).text(q[0], q[1] + 28, round ? `${x * 180}°` : fx(x, 1), { size: 24 }); });
+      f.text(L + 16, 518, label + (v.plot === 'Thickness δ' ? { Airfoil: '/c', Cylinder: '/D' }[v.body] || '/L' : '') + (foil ? ', upper surface' : ''), { at: 0, size: 26, c: BLUE });
+      const curve = (run, look) => { let l = run.out.filter((q, i) => i > 0 || v.plot === 'Edge speed'); const over = l.reduce((m, q, i) => (q.x < 0.05 && val(q) > hi ? i : m), 0); l = l.slice(over); const j = l.findIndex(q => !q.lam); if (look) { f.line(l.map(clip), look); return; } if (j !== 0) f.line((j < 0 ? l : l.slice(0, j)).map(clip), { c: BLUE }); if (j > 0) f.line([clip(l[j - 1]), clip(l[j])], { c: T, w: 2.5, dash: 'dash' }); if (j >= 0) f.line(l.slice(j).map(clip), { c: T }); if (run.off != null) f.dot(clip(l[l.length - 1]), { c: RED, w: 11 }); };
+      if (old) curve(old.top, OLD); curve(top);
+      const facts = (s, v) => { const { top: t } = s, e = t.end, p = x => (v.body === 'Cylinder' ? `${fx(x * 180, 0)}°` : fx(x, 3)); return [['Reynolds number', Number(s.Re.toPrecision(3)).toLocaleString('en-US')], ['Transition at', t.turn == null ? 'none' : p(t.turn), T], ['Separation at', t.off == null ? 'none' : p(t.off), RED], ['δ at the end', `${fx(e.d99 * 100, 2)}%`], ['Re_θ at the end', fx(e.Rt, 0)], ['Shape factor H there', fx(e.H, 2)], [{ Airfoil: 'Profile drag c_d', Cylinder: 'Drag' }[v.body] || 'Friction C_F, one side', s.cd == null ? (v.body === 'Cylinder' ? '–' : 'separated') : fx(s.cd, 5), BLUE]]; };
+      rows(f, 1120, 70, facts(s, v), v, old && facts(old, v.ref));
+      // two profiles beside each other
+      const R = f.axes({ x: 1170, y: 440, w: 310, h: 300, xr: [0, 1], yr: [0, 1], xt: [0, 0.5, 1], yt: [0, 0.5, 1], xl: 'u/u_e', yl: '' }), lastLam = [...top.out].reverse().find(q => q.lam && q.s > 0), firstT = top.out.filter(q => !q.lam), tq = firstT.length ? firstT[firstT.length - 1] : null, prof = q => range(41, i => { const e = (i / 40) ** 2; return R(profile(q, e), e); });
+      f.text(1186, 418, 'y/δ', { at: 0, size: 24 }); if (lastLam) f.line(prof(lastLam), { c: BLUE }).text(1190, 462, `At ${say(lastLam.x)}, H = ${fx(lastLam.H, 2)}`, { at: 0, size: 24, c: BLUE }); if (tq) f.line(prof(tq), { c: T }).text(1190, 496, `At ${say(tq.x)}, H = ${fx(tq.H, 2)}`, { at: 0, size: 24, c: T });
+      // specks
+      const pts = sides.flatMap(z => z.p.map((q, i) => ({ q, n: z.nor[i], z, i }))), box = foil ? out => { let r = false; const l = shape; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if ((l[i][1] > out[1]) !== (l[j][1] > out[1]) && out[0] < (l[j][0] - l[i][0]) * (out[1] - l[i][1]) / (l[j][1] - l[i][1]) + l[i][0]) r = !r; return r; } : null, shape = foil ? C.foil(v.code).outline(60).map(([x, y]) => put({ x, y })) : null;
+      f.flow = { inlet: round || foil ? [50, 50, 425] : [L - 40, 60, 376], out: 1040, at: (x, y) => {
+        if (y < 40 || y > 430) return null; let u, w; const V = 230;
+        if (round) { const X = (x - o[0]) / unit * 2, Y = (o[1] - y) / unit * 2, r = X * X + Y * Y; if (r < 1) return null; u = 1 - (X * X - Y * Y) / (r * r); w = -2 * X * Y / (r * r); }
+        else if (foil) { if (box([x, y])) return null; const X = (x - o[0]) / unit, Y = (o[1] - y) / unit, [p, q] = s.P.at(0.25 + X * cos(a) - Y * sin(a), X * sin(a) + Y * cos(a)); u = p * cos(a) + q * sin(a); w = q * cos(a) - p * sin(a); } else { if (y > o[1]) return null; u = 1; w = 0; }
+        for (const g of gone) { const l = g.l, i = l.findIndex(q => q[0] >= x), yy = i < 0 ? l[l.length - 1][1] : l[i][1]; if (x > g.at[0] && (g.up > 0 ? y > yy && (y < o[1] || !round) && (round || y < g.at[1] + 200) && (round || y < yy + 70) : y < yy && (y > o[1] || !round) && (round || y > yy - 70))) return [14, 6 * sin(x / 23 + y / 9)]; }
+        let b = null, d = 1e9; for (const q of pts) { const e = hypot(q.q[0] - x, q.q[1] - y); if (e < d) { d = e; b = q; } } const st = b.z.run.out[b.i], h = max(0, (x - b.q[0]) * b.n[0] + (y - b.q[1]) * b.n[1]), de = st.d99 * unit * k, m = b.i > 0 && b.i < b.z.p.length - 1 || !foil ? max(0.02, profile(st, de > 0 ? h / de : 1)) : 1; return [u * V * m, -w * V * m];
+      } };
+      // what a tap explains
+      const lamTip = q => ({ title: `Laminar layer at ${name} = ${say(q.x)}`, tex: tx`\theta^2=\frac{0.45\,\nu}{u_e^6}\int_0^s u_e^5\,\mathrm ds\ \Rightarrow\ Re_\theta=${n(q.Rt, 0)}\\ \lambda=\frac{\theta^2}{\nu}\frac{\mathrm du_e}{\mathrm ds}=${n(q.l, 3)},\qquad H=${n(q.H, 2)},\qquad c_f=\frac{2\,l(\lambda)}{Re_\theta}=${n(q.cf, 5)}`, say: `Thwaites’ method. λ > 0 where the flow speeds up; at λ = −0.09 the friction is zero and the layer separates. δ is ${fx(q.d99 * 100, 2)}% of the length.` });
+      const turTip = q => ({ title: `Turbulent layer at ${name} = ${say(q.x)}`, tex: tx`\frac{\mathrm d\theta}{\mathrm ds}=\frac{c_f}{2}-(H+2)\frac{\theta}{u_e}\frac{\mathrm du_e}{\mathrm ds},\qquad Re_\theta=${n(q.Rt, 0)}\\ c_f=0.246\times10^{-0.678H}Re_\theta^{-0.268}=${n(q.cf, 5)},\qquad H=${n(q.H, 2)}`, say: `Momentum balance with Head’s entrainment method for H. Separation is near H = 2.4. δ is ${fx(q.d99 * 100, 2)}% of the length.` });
+      const turnTip = () => { if (top.turn == null) return { title: 'No transition', tex: tx`Re_\theta<1.174\left(1+\frac{22400}{Re_x}\right)Re_x^{0.46}`, say: 'Michel’s criterion is not reached before the end or before the layer separates.' }; const q = top.out[near(top.turn)]; return { trip: { title: 'Transition at the trip', tex: tx`Re_{\theta}=${n(q.Rt, 0)}`, say: 'A wire or a strip of roughness disturbs the layer. Here it is assumed to work at any Reynolds number; a real trip needs a high enough one.' }, natural: { title: 'Natural transition', tex: tx`Re_\theta\ge 1.174\left(1+\frac{22400}{Re_x}\right)Re_x^{0.46},\qquad Re_x=${sci(q.Rx)}`, say: 'Michel’s criterion, a fit to experiments in quiet air. Noise, roughness or turbulence in the stream bring transition forward.' }, bubble: { title: 'Transition in a separation bubble', tex: tx`\lambda=-0.09,\qquad Re_{\delta^*}>500`, say: 'The laminar layer separates, turns turbulent in the shear layer and reattaches. The bubble is short and is taken as a point here.' } }[top.how]; };
+      const offTip = () => { if (top.off == null) return { title: 'No separation', tex: top.end.lam ? tx`\lambda=${n(top.end.l, 3)}>-0.09` : tx`H=${n(top.end.H, 2)}<2.4`, say: 'The layer still has enough momentum near the wall at the end.' }; const q = top.end; return { title: `${q.lam ? 'Laminar' : 'Turbulent'} separation at ${name} = ${say(q.x)}`, tex: q.lam ? tx`\lambda=\frac{\theta^2}{\nu}\frac{\mathrm du_e}{\mathrm ds}=-0.09\ \Rightarrow\ \tau_w=0` : tx`H=\frac{\delta^*}{\theta}\ge 2.4`, say: round ? 'Measured: near 80° for a laminar layer and 120° for a turbulent one. The real wake changes the outer flow; this inviscid one does not know about it.' : 'The slow air near the wall can no longer climb against the rising pressure. The dashed line behind it is only a sketch.' }; };
+      const cdTip = () => (foil ? { title: 'Profile drag', tex: tx`c_d=\sum_{\text{up, low}}2\theta_{te}\,u_{e,te}^{(H_{te}+5)/2}${s.cd == null ? '' : `=${n(s.cd, 5)}`}`, say: s.cd == null ? 'The formula of Squire and Young needs an attached layer up to the trailing edge, on both sides.' : 'Squire and Young: the momentum missing far behind the airfoil, from the layers of both sides near the trailing edge.' } : round ? { title: 'Drag of the cylinder', tex: tx`C_D\approx1.2\ \text{(laminar separation)},\qquad C_D\approx0.3\ \text{(after the drag crisis)}`, say: 'Typical measured values. Most of it is pressure drag from the wake, which a boundary-layer method alone cannot give.' } : { title: 'Friction on one side', tex: tx`C_F=\frac{1}{L}\int_0^L c_f\,\mathrm dx=\frac{2\theta(L)}{L}=${n(s.cd, 5)},\qquad \frac{1.328}{\sqrt{Re}}=${n(1.328 / sqrt(s.Re), 5)}`, say: 'The second number is the laminar result of Blasius for this Reynolds number.' });
+      const here = x => { const q = top.out[near(x)]; if (top.off != null && x > top.off - 0.012) return offTip(); if (top.turn != null && abs(x - top.turn) < 0.012) return turnTip(); return q.lam ? lamTip(q) : turTip(q); }, endTip = () => (top.end.lam ? lamTip(top.end) : turTip(top.end));
+      const table = [() => ({ title: 'Reynolds number', tex: tx`Re=\frac{\rho V_\infty\,${foil ? 'c' : round ? 'D' : 'L'}}{\mu}=10^{${n(v.Re, 2)}}=${sci(s.Re)}`, say: 'Inertia against viscosity. A small drone flies near 10⁵, a light airplane near 5 × 10⁶, an airliner above 2 × 10⁷.' }), turnTip, offTip, endTip, endTip, () => ({ title: 'Shape factor', tex: tx`H=\frac{\delta^*}{\theta}=\frac{\int(1-u/u_e)\,\mathrm dy}{\int(u/u_e)(1-u/u_e)\,\mathrm dy}=${n(top.end.H, 2)}`, say: 'About 2.6 for a laminar layer on a plate and 1.4 for a turbulent one. It rises toward separation.' }), cdTip];
+      f.tip = (x, y) => {
+        if (x > 1105 && y > 48 && y < 335) return table[max(0, min(6, Math.round((y - 70) / 40)))](); if (x > 1130 && y > 400 && y < 780) return table[5](); if (x < L - 20 || x > 1050) return null;
+        if (y > 435 && y < 475) return x < L + 140 ? lamTip(lastLam || top.out[1]) : x < L + 500 ? turnTip() : offTip(); if (y > 500 && y < 830) return here(max(0.004, min(1, (x - L) / W))); if (y > 435) return null;
+        const b = S.p.reduce((m, q, i) => (hypot(q[0] - x, q[1] - y) < m[0] ? [hypot(q[0] - x, q[1] - y), i] : m), [1e9, 0]); if (b[0] < 130) return here(top.out[b[1]].x); const u = f.flow.at(x, y); return u ? { title: 'Outer flow', tex: tx`p+\tfrac12\rho u_e^2=\text{const},\qquad \frac{\mathrm dp}{\mathrm ds}=-\rho u_e\frac{\mathrm du_e}{\mathrm ds}`, say: 'Outside the layer friction does not matter. Where the outer flow slows down, the pressure rises and pushes against the layer.' } : null;
+      };
+      terms(f, `${foil ? 'outer flow from an inviscid panel method' : round ? 'outer flow of an ideal cylinder, u_e = 2V_∞ sin θ' : 'constant outer speed'}, not changed by the layer or its wake. Thwaites, Michel and Head methods. Wakes are sketched.`);
+      return `${top.turn == null ? 'The layer stays laminar' : `Transition at ${name} = ${say(top.turn)}, ${HOWS[top.how]}`}${top.off == null ? ', and no separation' : `; ${top.end.lam ? 'laminar' : 'turbulent'} separation at ${name} = ${say(top.off)}`}.${round ? ' Measured: near 80° laminar and 120° turbulent, because the real wake changes the outer flow.' : foil ? ' Stall is not predicted: that needs the layer to act back on the outer flow.' : ''}`;
+    }
+  });
+
+  A.plays = { lowSpeed, limits, state, duct, burst, gasAt, carried, wing, layer };
 })(typeof window !== 'undefined' ? window : globalThis);
