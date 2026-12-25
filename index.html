@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Slides">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header id="top">
@@ -32,9 +32,9 @@
 <main>
   <nav id="panel" aria-label="Slides"><ol id="thumbs"></ol><button class="tb" id="bAdd">Add slide</button></nav>
   <div id="mid"><section id="stage" aria-label="Slide">
-    <div id="slide"><p id="wait" role="status"></p><canvas id="base"></canvas><canvas id="flow" aria-hidden="true"></canvas><canvas id="live" tabindex="0" aria-label="Drawing area"></canvas><div id="selbar" role="toolbar" aria-label="Selection" hidden></div></div>
+    <div id="slide"><p id="wait" role="status"></p><canvas id="base"></canvas><canvas id="flow" aria-hidden="true"></canvas><canvas id="live" tabindex="0" aria-label="Drawing area"></canvas><div id="selbar" role="toolbar" aria-label="Selection" hidden></div><i id="tipDot" hidden></i><div id="tip" role="status" hidden><strong id="tipName"></strong><canvas id="tipEq" role="img" aria-label="Equation"></canvas><p id="tipSay"></p><button class="tb" id="tipKeep">Keep on slide</button><button class="tb" id="tipShut">Close</button></div></div>
   </section>
-  <section id="tune" aria-labelledby="tName" hidden><div id="tHead"><h2 id="tName"></h2><p id="tNote" role="status"></p><span id="tBtns"><button class="tb" id="tShow" hidden>Show it</button><button class="tb main" id="tDone">Done</button></span></div><div id="tMore" hidden><span id="tRuns"></span><select id="tAsk" aria-label="Questions for the class"></select><label><input type="checkbox" id="tFlow"> Moving flow</label></div><div id="tParams"></div></section></div>
+  <section id="tune" aria-labelledby="tName" hidden><div id="tHead"><h2 id="tName"></h2><p id="tNote" role="status"></p><span id="tBtns"><button class="tb main" id="tDone">Done</button></span></div><div id="tMore" hidden><span id="tRuns"></span><button class="tb" id="tLesson">Tutorial</button><select id="tAsk" aria-label="Questions for the class"></select><button class="tb" id="tCmp">Compare</button><span id="tGuide" hidden></span><button class="tb" id="tSwap" hidden></button><button class="tb" id="tTap" aria-pressed="false">Tap to explain</button><label><input type="checkbox" id="tFlow"> Moving flow</label></div><div id="tParams"></div></section></div>
 </main>
 <footer id="bar" role="toolbar" aria-label="Writing tools">
   <div class="g" id="nav">
@@ -114,11 +114,11 @@
 </form></dialog>
 <input type="file" id="picFile" accept="image/*" hidden>
 <input type="file" id="file" accept=".pdf,application/pdf,.json,application/json" hidden>
-<script src="js/ink-shapes.js?v=9"></script>
-<script src="js/eq.js?v=9"></script>
-<script src="js/aero.js?v=9"></script>
-<script src="js/play.js?v=9"></script>
-<script src="js/pdf.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/ink-shapes.js?v=10"></script>
+<script src="js/eq.js?v=10"></script>
+<script src="js/aero.js?v=10"></script>
+<script src="js/play.js?v=10"></script>
+<script src="js/pdf.js?v=10"></script>
+<script src="js/app.js?v=10"></script>
 </body>
 </html>

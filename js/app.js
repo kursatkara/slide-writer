@@ -383,6 +383,7 @@
   const writes = ['pen', 'pencil', 'hl', 'shape'];
   let before = 'pen';                  // the tool that a double tap of the stylus goes back to
   function pickTool(k) {
+    tapping(false);
     endText(); closePop(); tapped = null; if (g) stop(true);
     set.tool = k; if (writes.includes(k)) before = k;
     if (k !== 'select') sel = new Set(); hover = null; keep(); refreshBar(); drawLive();
@@ -526,6 +527,7 @@
     return max(0, min(1, (0.75 - a) / 0.4));
   }
   live.addEventListener('pointerdown', e => {
+    if (asks && tune && !(e.pointerType === 'mouse' && e.button)) { if (!g) { e.preventDefault(); settle(); explain(at(e)); } return; }
     if (e.pointerType === 'pen') { sawPen(); if (g && g.touch) stop(true); }
     const rub = e.pointerType === 'pen' && (e.button === 5 || e.button === 2 || !!(e.buttons & 34));   // the eraser end or the side button
     if (g || (e.pointerType === 'mouse' && e.button) || (e.pointerType === 'touch' && !fingers)) return;
@@ -981,10 +983,10 @@
   let tune = null;                     // { fg, id, within, sync, next?, was?, at?, timer?, note }
   const figOf = fg => (fg ? slide().items.find(i => i.fig && i.fg === fg) : undefined);
   function figPicked() { const f = new Set(picked().map(i => i.fg).filter(Boolean)), [fg] = f; return f.size === 1 && figOf(fg) ? fg : null; }
-  function remade(it, v) {             // { items, note, bad }: the figure of the item it, with the values v
-    const f = it.fig, t = window.Aero.list.find(x => x.id === f.id); let marks, note, bad = false, fig, flow = null;
-    if (t.play && t.play.carry) v = t.play.carry(v, f.v);
-    try { const b = window.Aero.build(f.id, v, textWidth, f.held || []); marks = b.marks; note = b.note; flow = b.flow; fig = { ...f, v: b.v, ...(b.held.length ? { held: b.held } : {}) }; }
+  function remade(it, v, asIs) {             // { items, note, bad }: the figure of the item it, with the values v
+    const f = it.fig, t = window.Aero.list.find(x => x.id === f.id); let marks, note, bad = false, fig, flow = null, tip = null;
+    if (t.play && t.play.carry && !asIs) v = t.play.carry(v, f.v);
+    try { const b = window.Aero.build(f.id, v, textWidth, f.held || []); marks = b.marks; note = b.note; flow = b.flow; tip = b.tip; fig = { ...f, v: b.v, ...(b.held.length ? { held: b.held } : {}) }; }
     catch (e) { if (!e.theory) throw e; note = e.message; bad = true; marks = window.Aero.refuse(f.id, v, note, textWidth); fig = { ...f, v }; }
     const k = f.look || {}, put = i => {
       let o = scaled(i, f.k, [0, 0]); if (f.a) o = turned(o, f.a, [0, 0]); o = { ...moved(o, ...f.o), fg: it.fg, ...(it.grp ? { grp: it.grp } : {}) };
@@ -996,20 +998,21 @@
       const b = boxOf(items), z = min(1, (W - 8) / (b[2] - b[0]), (H - 8) / (b[3] - b[1])); if (z < 1) items = items.map(i => scaled(i, z, f.o));
       const c = boxOf(items), dx = max(0, 4 - c[0]) + min(0, W - 4 - c[2]), dy = max(0, 4 - c[1]) + min(0, H - 4 - c[3]); if (dx || dy) items = items.map(i => moved(i, dx, dy));
     }
-    items[0] = { ...items[0], fig }; return { items, note, bad, flow };
+    items[0] = { ...items[0], fig }; return { items, note, bad, flow, tip };
   }
   function tuneTo(name, x) {
     if (!tune || g) return; const it = figOf(tune.fg); if (!it) return; endRun();
     if (!tune.next) requestAnimationFrame(() => retune());
+    if (!tune.guide) tune.text = '';
     tune.next = { ...(tune.next || it.fig.v), [name]: x };
   }
   function retune() {
-    if (!tune || !tune.next) return; const v = tune.next, it = figOf(tune.fg); tune.next = null; if (!it) return;
-    let m; try { m = remade(it, v); } catch (e) { say(e.message + ' The figure is unchanged.', true); return; }
+    if (!tune || !tune.next) return; const v = tune.next, asIs = tune.asIs; tune.asIs = false; const it = figOf(tune.fg); tune.next = null; if (!it) return;
+    let m; try { m = remade(it, v, asIs); } catch (e) { say(e.message + ' The figure is unchanged.', true); return; }
     if (!tune.was) { tune.was = doc; tune.at = cur; }
     const old = slide().items, first = old.findIndex(i => i.fg === tune.fg), had = old.some(i => i.fg === tune.fg && sel.has(i.id)), rest = old.filter(i => i.fg !== tune.fg);
     doc = withItems([...rest.slice(0, first), ...m.items, ...rest.slice(first)]); if (had) m.items.forEach(i => sel.add(i.id));
-    tune.flow = m.flow; $('selbar').hidden = true; drawBase(); drawLive(); say(m.note, m.bad); $('tShow').hidden = true;
+    tune.flow = m.flow; tune.tip = m.tip; $('selbar').hidden = true; drawBase(); drawLive(); tell(m.note, m.bad);
     clearTimeout(tune.timer); if (!tune.run) tune.timer = setTimeout(settle, 900);
   }
   function settle(drop) {              // the end of a change: one step for undo. drop = without a value that is still to be drawn
@@ -1018,14 +1021,14 @@
     tune.was = null; undo.push({ doc: was, cur: at }); if (undo.length > 300) undo.shift(); redo = []; refresh(); save();
   }
   // Plays a run of a playground: through [{ set, s }], to the values set in s seconds; then says a line.
-  function play(path, label, last) {
+  function play(path, label) {
     if (!tune) return; settle(); const me = tune, run = me.run = { label }; let i = 0, from = figOf(me.fg).fig.v, t0 = performance.now(); runButtons();
     const step = t => {
       if (tune !== me || me.run !== run) return; if (g) { requestAnimationFrame(step); return; }
       const it = figOf(me.fg); if (!it) return;
       const { set: to, s } = path[i], k = s ? min(1, (t - t0) / 1000 / s) : 1, v = { ...from };
       for (const n in to) v[n] = k === 1 ? to[n] : typeof to[n] === 'number' ? from[n] + (to[n] - from[n]) * k : from[n];
-      me.next = v; retune(); if (k === 1) { from = figOf(me.fg).fig.v; t0 = t; if (++i === path.length) { settle(); if (last) say(last); return; } }
+      me.next = v; retune(); if (k === 1) { from = figOf(me.fg).fig.v; t0 = t; if (++i === path.length) { settle(); return; } }
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -1033,11 +1036,65 @@
   function endRun() { if (tune && tune.run) { tune.run = null; runButtons(); refreshSoon(); } }
   const refreshSoon = () => { const me = tune; setTimeout(() => { if (tune === me && !me.run && me.was) settle(); }, 0); };
   function runButtons() { document.querySelectorAll('#tRuns button').forEach(b => { const on = !!(tune && tune.run && tune.run.label === b.dataset.name); b.textContent = on ? 'Stop' : b.dataset.name; b.setAttribute('aria-pressed', on); }); }
-  function setMore(t) {                // what only playgrounds have: runs, questions for the class and moving specks
-    $('tMore').hidden = !t.play; $('tShow').hidden = true; if (!t.play) return; const { runs = [], steps = [] } = t.play;
-    $('tRuns').replaceChildren(...runs.map(r => { const b = make('button', 'tb', '', () => { if (tune.run && tune.run.label === r.name) { settle(); return; } settle(); play(r.path(figOf(tune.fg).fig.v), r.name); }); b.dataset.name = b.textContent = r.name; return b; }));
-    const s = $('tAsk'), first = document.createElement('option'); first.value = ''; first.textContent = 'Ask the class…'; s.replaceChildren(first, ...steps.map((q, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${i + 1}. ${q.name}`; return o; })); s.hidden = !steps.length;
-    s.onchange = () => { const q = steps[s.value]; s.value = ''; if (!q) return; settle(); say(q.ask); $('tShow').hidden = false; $('tShow').onclick = () => { $('tShow').hidden = true; const n = Object.fromEntries(Object.entries(q.set).filter(([, x]) => typeof x === 'number')); play([{ set: n, s: 1.2 }, { set: q.set, s: 0 }], '', q.then); }; };
+  // What only playgrounds have: runs, a tutorial, questions for the class, two cases to compare, tap to explain and moving specks.
+  function setMore(t) {
+    $('tMore').hidden = !t.play; if (!t.play) return; const { runs = [], steps = [], lesson: l = [] } = t.play;
+    $('tRuns').replaceChildren(...runs.map(r => { const b = make('button', 'tb', '', () => { const on = tune.run && tune.run.label === r.name; settle(); if (on) return; tune.text = ''; play(r.path(figOf(tune.fg).fig.v), r.name); }); b.dataset.name = b.textContent = r.name; return b; }));
+    const s = $('tAsk'), first = document.createElement('option'); first.value = ''; first.textContent = 'Ask the class…'; s.replaceChildren(first, ...steps.map((q, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${i + 1}. ${q.name}`; return o; }));
+    s.onchange = () => { const q = steps[s.value]; s.value = ''; if (q) question(q); }; tune.steps = steps; tune.lesson = l; buttons();
+  }
+  function buttons() {                 // which of them show: while a question or the tutorial is open, only what it needs
+    if (!tune || !tune.steps) return; const it = figOf(tune.fg), ref = it && it.fig.v.ref, on = !!tune.guide;
+    $('tRuns').hidden = on; $('tLesson').hidden = on || !tune.lesson.length; $('tAsk').hidden = on || !tune.steps.length; $('tCmp').hidden = on; $('tGuide').hidden = !on;
+    $('tCmp').setAttribute('aria-pressed', !!ref); $('tCmp').textContent = ref ? 'Stop comparing' : 'Compare'; $('tSwap').hidden = !ref; if (ref) $('tSwap').textContent = `Change ${it.fig.v.tag === 'A' ? 'B' : 'A'}`;
+  }
+  const tell = (note, bad) => (tune && tune.text && !bad ? say(tune.text) : say(note, bad));
+  const bare = v => { const o = { ...v }; delete o.ref; delete o.tag; return o; };
+  function jump(v) { tune.next = v; tune.asIs = true; retune(); settle(); }      // to values that are right as they are
+  // To the values of a question or a step of the tutorial. from = where it begins; vs = keep that beside the result, as case A.
+  function toCase(q, begun) {
+    let v = bare(figOf(tune.fg).fig.v); if (q.from && !begun) v = { ...v, ...q.from };
+    jump(q.vs ? { ...v, ref: v, tag: 'B' } : v); const n = Object.fromEntries(Object.entries(q.set).filter(([k, x]) => typeof x === 'number' && x !== v[k]));
+    play([...(Object.keys(n).length ? [{ set: n, s: 1.2 }] : []), { set: q.set, s: 0 }], '');
+  }
+  function guide(...list) { tune.guide = true; $('tGuide').replaceChildren(...list); buttons(); }
+  function endGuide() { settle(); tune.guide = false; tune.text = ''; buttons(); tune.shown = null; refreshTune(); }
+  const act = (text, fn, look = '') => { const b = make('button', 'tb ' + look, '', fn); b.textContent = text; return b; };
+  function question(q) {               // first the guess, then the answer on the slide
+    settle(); jump({ ...bare(figOf(tune.fg).fig.v), ...q.from }); tune.text = q.ask; say(q.ask);
+    const show = i => {
+      settle(); picks.forEach((b, j) => { b.disabled = true; if (j === q.right) b.classList.add('yes'); else if (j === i) b.classList.add('no'); }); see.replaceWith(act('Close', endGuide, 'main'));
+      tune.text = (i == null ? '' : i === q.right ? 'Right. ' : 'Not this one. ') + q.then; say(tune.text); toCase(q, true);
+    };
+    const picks = q.pick.map((p, i) => act(p, () => show(i))), see = act('Show it', () => show()); guide(...picks, see);
+  }
+  function lesson(i) {
+    const l = tune.lesson, q = l[i], n = make('span'); settle(); n.textContent = `${i + 1} of ${l.length}`; tune.text = q.say; say(q.say);
+    const back = act('Back', () => lesson(i - 1)), next = i < l.length - 1 ? act('Next', () => lesson(i + 1), 'main') : act('Finish', endGuide, 'main'); back.disabled = !i;
+    guide(back, n, next, ...(i < l.length - 1 ? [act('Leave', endGuide)] : [])); toCase(q); next.focus({ preventScroll: true });
+  }
+  // Two cases. The one shown is changed by the sliders; the other, ref, stays behind it in gray.
+  function compare() { settle(); tune.text = ''; const v = figOf(tune.fg).fig.v; jump(v.ref ? bare(v) : { ...v, ref: v, tag: 'B' }); if (!v.ref) say('Case A is kept in gray. Move the sliders: they change case B.'); }
+  function swap() { settle(); const v = figOf(tune.fg).fig.v; jump({ ...v.ref, ref: bare(v), tag: v.tag === 'A' ? 'B' : 'A' }); }
+
+  /* Tap to explain: a card at the point with the equation and its numbers. tune.tip(x, y) in js/play.js says what is there. */
+  let asks = false, tip = null, tipTurn = 0;               // tip = { p, tex, e }: the point on the slide and its equation
+  function tapping(on) { if (asks === on) return; asks = on; $('tTap').setAttribute('aria-pressed', on); live.classList.toggle('ask', on); if (on) say('Tap a point: the flow, a shock, a curve or a number in the table.'); else { noTip(); if (tune) { tune.shown = null; refreshTune(); } } }
+  function noTip() { tip = null; tipTurn++; $('tip').hidden = $('tipDot').hidden = true; }
+  async function explain(p = tip && tip.p) {
+    if (!p) return; const it = tune && figOf(tune.fg), n = ++tipTurn; if (!it || !tune.tip) { noTip(); return; }
+    const { o, k, a } = it.fig, dx = (p[0] - o[0]) / k, dy = (p[1] - o[1]) / k, q = tune.tip(dx * Math.cos(a) + dy * Math.sin(a), dy * Math.cos(a) - dx * Math.sin(a)); if (!q) { noTip(); return; }
+    let e = null; try { e = await window.Eq.make(q.tex); } catch (x) { console.error(x); } if (n !== tipTurn) return;
+    tip = { p, tex: q.tex, e }; $('tipName').textContent = q.title; $('tipSay').textContent = q.say || ''; $('tipKeep').hidden = !e; const cv = $('tipEq'), card = $('tip'); cv.hidden = !e; card.hidden = $('tipDot').hidden = false; card.style.left = card.style.top = 0;
+    if (e) { const z = min(19, (min(540, W * px * 0.9) - 28) / e.w), r = window.devicePixelRatio || 1; cv.style.width = e.w * z + 'px'; cv.style.height = e.h * z + 8 + 'px'; cv.width = Math.ceil(e.w * z * r); cv.height = Math.ceil((e.h * z + 8) * r); const c = cv.getContext('2d'); paint(c, window.Eq.place(e, 0, 4 * r, z * r, 0, getComputedStyle(card).color)); }
+    const z = q.at && [q.at[0] * k, q.at[1] * k], s = z ? [o[0] + z[0] * Math.cos(a) - z[1] * Math.sin(a), o[1] + z[0] * Math.sin(a) + z[1] * Math.cos(a)] : p;
+    const x = s[0] * px, y = s[1] * px, w = card.offsetWidth, h = card.offsetHeight, up = y - h - 18; $('tipDot').style.left = x + 'px'; $('tipDot').style.top = y + 'px';
+    card.style.left = max(4, min(W * px - w - 4, x - w / 2)) + 'px'; card.style.top = (up >= 4 ? up : y + 18 + h <= H * px - 4 ? y + 18 : max(4, H * px - h - 4)) + 'px';
+    if (up < 4 && y + 18 + h > H * px - 4) card.style.left = (x > W * px / 2 ? max(4, x - w - 18) : min(W * px - w - 4, x + 18)) + 'px';
+  }
+  function keepTip() {                 // the equation, as one to move and change like any other
+    if (!tip || !tip.e) return; const { p, tex, e } = tip, size = min(26, 0.9 * W / e.w), w = e.w * size, h = e.h * size; tapping(false); if (set.tool !== 'select') pickTool('select');
+    const it = { id: uid(), t: 'eq', color: '#1b1b1f', size, x: r1(max(10, min(W - w - 10, p[0] - w / 2))), y: r1(max(10, min(H - h - 40, 690))), tex, em: [e.w, e.h] }; sel = new Set([it.id]); editItems([...slide().items, it]);
   }
 
   /* Specks that move with the flow of a playground, while its panel is open. They are only on the screen. */
@@ -1074,7 +1131,7 @@
   function say(t, bad) { const n = $('tNote'); n.textContent = t; n.classList.toggle('err', !!bad); }
   function openTune(fg) {
     const it = figOf(fg); if (!it) return; settle(); endText(); closePop(); const t = window.Aero.list.find(x => x.id === it.fig.id), b = boxOf(slide().items.filter(i => i.fg === fg)), sync = [];
-    tune = { fg, id: slide().id, sync, within: b[0] > -4 && b[1] > -4 && b[2] < W + 4 && b[3] < H + 4 }; $('tName').textContent = t.name; setMore(t);
+    tune = { fg, id: slide().id, sync, text: '', within: b[0] > -4 && b[1] > -4 && b[2] < W + 4 && b[3] < H + 4 }; $('tName').textContent = t.name; setMore(t);
     $('tParams').replaceChildren(...t.params.filter(p => !p.hidden).map(p => {
       const box = make('div', 'tp'), name = make('span'), now = () => figOf(fg).fig.v[p.name]; name.textContent = p.label;
       const add = (tag, type) => { const el = document.createElement(tag); if (type) el.type = type; el.setAttribute('aria-label', p.label); return el; };
@@ -1100,13 +1157,13 @@
     }));
     $('tune').hidden = false; sel = new Set(); refresh();     // the frame around the figure would be in the way
   }
-  function closeTune() { settle(); tune = null; $('tune').hidden = true; refreshSel(); }
+  function closeTune() { settle(); noTip(); tapping(false); tune = null; $('tune').hidden = true; refreshSel(); }
   // After any change of the board: the panel shows the values of its figure, and closes when that is gone.
   function refreshTune() {
-    if (!tune || tune.was || g) return; const it = slide().id === tune.id && figOf(tune.fg); if (!it) { clearTimeout(tune.timer); tune = null; $('tune').hidden = true; return; }
+    if (!tune || tune.was || g) return; const it = slide().id === tune.id && figOf(tune.fg); if (!it) { clearTimeout(tune.timer); noTip(); tapping(false); tune = null; $('tune').hidden = true; return; }
     if (tune.shown === it.fig.v) return; tune.shown = it.fig.v; tune.sync.forEach(f => f());
-    try { const b = window.Aero.build(it.fig.id, it.fig.v, textWidth, it.fig.held); tune.flow = b.flow; say(b.note); } catch (e) { tune.flow = null; say(e.message, true); }
-    stir();
+    try { const b = window.Aero.build(it.fig.id, it.fig.v, textWidth, it.fig.held); tune.flow = b.flow; tune.tip = b.tip; tell(b.note); } catch (e) { tune.flow = tune.tip = null; say(e.message, true); }
+    buttons(); explain(); stir();
   }
   function picture(cv, items) { const b = boxOf(items), c = start(cv, true), k = min(1.6, 1504 / (b[2] - b[0]), 828 / (b[3] - b[1])); c.translate(800, 450); c.scale(k, k); c.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); paint(c, items.flatMap(itemOps)); }
   function preview() {
@@ -1298,8 +1355,9 @@
       throw new Error('bad shape');
     };
     const figure = f => {              // null for a figure that this version does not have
-      const t = window.Aero.list.find(x => x.id === f.id), v = {}, k = f.look || {}; if (!t || !f.v) return null;
-      t.params.forEach(p => { const x = f.v[p.name]; v[p.name] = typeof x !== typeof p.v ? p.v : typeof x === 'string' ? x.slice(0, 60) : typeof x === 'number' ? max(p.lo, min(p.hi, num(x))) : x; });
+      const t = window.Aero.list.find(x => x.id === f.id), k = f.look || {}; if (!t || !f.v) return null;
+      const read = from => { const v = {}; t.params.forEach(p => { const x = from[p.name]; v[p.name] = typeof x !== typeof p.v ? p.v : typeof x === 'string' ? x.slice(0, 60) : typeof x === 'number' ? max(p.lo, min(p.hi, num(x))) : x; }); return v; }, v = read(f.v);
+      if (t.play && f.v.ref) { v.ref = read(f.v.ref); v.tag = f.v.tag === 'A' ? 'A' : 'B'; }
       return { id: t.id, v, ...(Array.isArray(f.held) ? { held: f.held.slice(0, 4).map(x => (x == null ? null : num(x))) } : {}), o: pt(f.o), k: max(0.001, num(f.k)), a: num(f.a),
         ...(f.look ? { look: { ...(k.color ? { color: color(k.color) } : {}), ...(k.w ? { w: pos(k.w) } : {}), ...(k.sw ? { sw: pos(k.sw) } : {}), ...(['', 'dash', 'dot'].includes(k.dash) ? { dash: k.dash } : {}) } } : {}) };
     };
@@ -1408,7 +1466,7 @@
   $('bTrash').onclick = trash;
   $('toast').lastChild.onclick = () => { $('toast').hidden = true; onToast ? onToast() : travel(undo, redo); };
   $('bStyle').onclick = togglePop;
-  $('tDone').onclick = closeTune; $('tFlow').checked = moving; $('tFlow').onchange = () => { moving = $('tFlow').checked; stir(); }; $('bPlay').onclick = openPlays; $('bAero').onclick = openAero; $('aAdd').onclick = addFigure; $('fUse').onclick = useFoil; $('fPick').onclick = () => $('fFile').click(); $('fFile').onchange = e => { readFoil(e.target.files[0]); e.target.value = ''; };
+  $('tDone').onclick = closeTune; $('tTap').onclick = () => tapping(!asks); $('tLesson').onclick = () => lesson(0); $('tCmp').onclick = compare; $('tSwap').onclick = swap; $('tipKeep').onclick = keepTip; $('tipShut').onclick = noTip; $('tFlow').checked = moving; $('tFlow').onchange = () => { moving = $('tFlow').checked; stir(); }; $('bPlay').onclick = openPlays; $('bAero').onclick = openAero; $('aAdd').onclick = addFigure; $('fUse').onclick = useFoil; $('fPick').onclick = () => $('fFile').click(); $('fFile').onchange = e => { readFoil(e.target.files[0]); e.target.value = ''; };
   $('bEq').onclick = () => openEq(); $('eAdd').onclick = addEq; $('eText').oninput = previewEq;
   $('bPic').onclick = () => $('picFile').click();
   $('picFile').onchange = () => { const f = $('picFile').files[0]; $('picFile').value = ''; if (f) insertPic(f); };

@@ -616,13 +616,15 @@
   // held: how far the axes reached before, see reach(). Gives the marks, a note, the values used and how far the axes reach now.
   function build(id, values, widthOf, held) {
     if (widthOf) measure = widthOf;
-    const t = list.find(x => x.id === id), v = {};
-    t.params.forEach(p => {
-      let x = values && values[p.name] != null ? values[p.name] : p.v;
-      if (p.lo != null) { x = Number(x); if (!isFinite(x) || x < p.lo || x > p.hi) no(`${p.label} must be from ${p.lo} to ${p.hi}.`.replace(/-/g, '−')); }
-      v[p.name] = typeof x === 'string' ? x.trim() : x;
-    });
-    const f = new Fig(held), note = t.make(f, v); return { marks: f.m, note, v, held: f.next, flow: f.flow };
+    const t = list.find(x => x.id === id), read = from => {
+      const v = {}; t.params.forEach(p => {
+        let x = from && from[p.name] != null ? from[p.name] : p.v;
+        if (p.lo != null) { x = Number(x); if (!isFinite(x) || x < p.lo || x > p.hi) no(`${p.label} must be from ${p.lo} to ${p.hi}.`.replace(/-/g, '−')); }
+        v[p.name] = typeof x === 'string' ? x.trim() : x;
+      }); return v;
+    }, v = read(values);
+    if (t.play && values && values.ref) { v.ref = read(values.ref); v.tag = values.tag === 'A' ? 'A' : 'B'; }      // a second case, to compare with
+    const f = new Fig(held), note = t.make(f, v); return { marks: f.m, note, v, held: f.next, flow: f.flow, tip: f.tip };
   }
   // In place of a figure whose values the theory does not cover: a frame as large as the usual figure, with the values and the reason.
   function refuse(id, values, message, widthOf) {
