@@ -352,6 +352,7 @@
       hs.forEach(h => { c.beginPath(); c.arc(h.x, h.y, 5.5 * u, 0, 7); c.fill(); c.stroke(); if (h.id === 'turn') { c.beginPath(); c.arc(h.x, h.y, 9.5 * u, -0.6, 3.8); c.stroke(); }
         if (h.id === 'move') { c.lineWidth = 1.4 * u; c.beginPath(); c.arc(h.x, h.y, 10 * u, 0, 7); c.fill(); c.stroke(); c.beginPath(); [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([a, b]) => { const P = (x, y) => [h.x + x * u, h.y + y * u]; c.moveTo(...P(0, 0)); c.lineTo(...P(a * 7, b * 7)); c.moveTo(...P(a * 4.5 + b * 2.5, b * 4.5 + a * 2.5)); c.lineTo(...P(a * 7, b * 7)); c.lineTo(...P(a * 4.5 - b * 2.5, b * 4.5 - a * 2.5)); }); c.stroke(); c.lineWidth = 2 * u; } });
     }
+    if (tune && tune.handles && !g) { const u = 1 / px; c.fillStyle = '#fff'; c.lineWidth = 2.5 * u; onSlide(tune.handles).forEach(h => { c.strokeStyle = grab && grab.name === h.name ? '#d0202e' : '#6a35c9'; c.beginPath(); c.arc(h.at[0], h.at[1], 8 * u, 0, 7); c.fill(); c.stroke(); }); }
     if (g && g.loop) { c.strokeStyle = '#175e54'; c.fillStyle = '#175e5418'; c.lineWidth = 1.5 / px; c.setLineDash([6 / px, 5 / px]); c.beginPath(); g.loop.forEach(q => c.lineTo(q[0], q[1])); c.closePath(); c.fill(); c.stroke(); c.setLineDash([]); }
     if (g && g.frame) { c.strokeStyle = '#175e54'; c.fillStyle = '#175e5418'; c.lineWidth = 1 / px; const [x, y, X, Y] = g.frame; c.fillRect(x, y, X - x, Y - y); c.strokeRect(x, y, X - x, Y - y); }
     if (hover && (set.tool === 'eraser' || (g && g.erasing))) { c.strokeStyle = '#555'; c.lineWidth = 1.3 / px; c.beginPath(); c.arc(hover[0], hover[1], width('eraser') / 2, 0, 7); c.stroke(); }
@@ -526,6 +527,20 @@
     if (a == null) { const t = d => Math.tan((d || 0) * Math.PI / 180); a = Math.PI / 2 - Math.atan(hypot(t(e.tiltX), t(e.tiltY))); }
     return max(0, min(1, (0.75 - a) / 0.4));
   }
+  // Points of a playground that can be dragged while its panel is open, such as those that shape an airfoil. Any tool takes them.
+  let grab = null;                     // { id, name, dx, dy }
+  const turnFig = ([x, y], { o, k, a }) => [o[0] + k * (x * Math.cos(a) - y * Math.sin(a)), o[1] + k * (x * Math.sin(a) + y * Math.cos(a))], intoFig = ([x, y], { o, k, a }) => [((x - o[0]) * Math.cos(a) + (y - o[1]) * Math.sin(a)) / k, ((y - o[1]) * Math.cos(a) - (x - o[0]) * Math.sin(a)) / k];
+  const onSlide = hs => { const it = figOf(tune.fg); return it ? hs.map(h => ({ ...h, at: turnFig([h.x, h.y], it.fig) })) : []; };
+  live.addEventListener('pointerdown', e => {
+    if (g || grab || !tune || !tune.handles || asks || (e.pointerType === 'mouse' && e.button) || (e.pointerType === 'touch' && !fingers)) return;
+    const p = at(e), near = q => hypot(q.at[0] - p[0], q.at[1] - p[1]), h = onSlide(tune.handles).sort((a, b) => near(a) - near(b))[0]; if (!h || near(h) > (e.pointerType === 'touch' ? 24 : 15) / px) return;
+    e.preventDefault(); e.stopImmediatePropagation(); settle(); live.setPointerCapture(e.pointerId); grab = { id: e.pointerId, name: h.name, dx: h.at[0] - p[0], dy: h.at[1] - p[1] }; drawLive();
+  });
+  live.addEventListener('pointermove', e => {
+    if (!grab || grab.id !== e.pointerId) return; e.stopImmediatePropagation(); const it = tune && tune.handles && figOf(tune.fg), h = it && tune.handles.find(h => h.name === grab.name); if (!h) return;
+    const p = at(e); tuneTo(h.name, h.to(...intoFig([p[0] + grab.dx, p[1] + grab.dy], it.fig)));
+  });
+  ['pointerup', 'pointercancel'].forEach(t => live.addEventListener(t, e => { if (!grab || grab.id !== e.pointerId) return; e.stopImmediatePropagation(); grab = null; settle(); drawLive(); }));
   live.addEventListener('pointerdown', e => {
     if (asks && tune && !(e.pointerType === 'mouse' && e.button)) { if (!g) { e.preventDefault(); settle(); explain(at(e)); } return; }
     if (e.pointerType === 'pen') { sawPen(); if (g && g.touch) stop(true); }
@@ -984,9 +999,9 @@
   const figOf = fg => (fg ? slide().items.find(i => i.fig && i.fg === fg) : undefined);
   function figPicked() { const f = new Set(picked().map(i => i.fg).filter(Boolean)), [fg] = f; return f.size === 1 && figOf(fg) ? fg : null; }
   function remade(it, v, asIs) {             // { items, note, bad }: the figure of the item it, with the values v
-    const f = it.fig, t = window.Aero.list.find(x => x.id === f.id); let marks, note, bad = false, fig, flow = null, tip = null;
+    const f = it.fig, t = window.Aero.list.find(x => x.id === f.id); let marks, note, bad = false, fig, flow = null, tip = null, handles = null;
     if (t.play && t.play.carry && !asIs) v = t.play.carry(v, f.v);
-    try { const b = window.Aero.build(f.id, v, textWidth, f.held || []); marks = b.marks; note = b.note; flow = b.flow; tip = b.tip; fig = { ...f, v: b.v, ...(b.held.length ? { held: b.held } : {}) }; }
+    try { const b = window.Aero.build(f.id, v, textWidth, f.held || []); marks = b.marks; note = b.note; flow = b.flow; tip = b.tip; handles = b.handles; fig = { ...f, v: b.v, ...(b.held.length ? { held: b.held } : {}) }; }
     catch (e) { if (!e.theory) throw e; note = e.message; bad = true; marks = window.Aero.refuse(f.id, v, note, textWidth); fig = { ...f, v }; }
     const k = f.look || {}, put = i => {
       let o = scaled(i, f.k, [0, 0]); if (f.a) o = turned(o, f.a, [0, 0]); o = { ...moved(o, ...f.o), fg: it.fg, ...(it.grp ? { grp: it.grp } : {}) };
@@ -998,7 +1013,7 @@
       const b = boxOf(items), z = min(1, (W - 8) / (b[2] - b[0]), (H - 8) / (b[3] - b[1])); if (z < 1) items = items.map(i => scaled(i, z, f.o));
       const c = boxOf(items), dx = max(0, 4 - c[0]) + min(0, W - 4 - c[2]), dy = max(0, 4 - c[1]) + min(0, H - 4 - c[3]); if (dx || dy) items = items.map(i => moved(i, dx, dy));
     }
-    items[0] = { ...items[0], fig }; return { items, note, bad, flow, tip };
+    items[0] = { ...items[0], fig }; return { items, note, bad, flow, tip, handles };
   }
   function tuneTo(name, x) {
     if (!tune || g) return; const it = figOf(tune.fg); if (!it) return; endRun();
@@ -1012,7 +1027,7 @@
     if (!tune.was) { tune.was = doc; tune.at = cur; }
     const old = slide().items, first = old.findIndex(i => i.fg === tune.fg), had = old.some(i => i.fg === tune.fg && sel.has(i.id)), rest = old.filter(i => i.fg !== tune.fg);
     doc = withItems([...rest.slice(0, first), ...m.items, ...rest.slice(first)]); if (had) m.items.forEach(i => sel.add(i.id));
-    tune.flow = m.flow; tune.tip = m.tip; $('selbar').hidden = true; drawBase(); drawLive(); tell(m.note, m.bad);
+    tune.flow = m.flow; tune.tip = m.tip; if (!m.bad) tune.handles = m.handles; $('selbar').hidden = true; drawBase(); drawLive(); tell(m.note, m.bad);
     clearTimeout(tune.timer); if (!tune.run) tune.timer = setTimeout(settle, 900);
   }
   function settle(drop) {              // the end of a change: one step for undo. drop = without a value that is still to be drawn
@@ -1083,11 +1098,11 @@
   function noTip() { tip = null; tipTurn++; $('tip').hidden = $('tipDot').hidden = true; }
   async function explain(p = tip && tip.p) {
     if (!p) return; const it = tune && figOf(tune.fg), n = ++tipTurn; if (!it || !tune.tip) { noTip(); return; }
-    const { o, k, a } = it.fig, dx = (p[0] - o[0]) / k, dy = (p[1] - o[1]) / k, q = tune.tip(dx * Math.cos(a) + dy * Math.sin(a), dy * Math.cos(a) - dx * Math.sin(a)); if (!q) { noTip(); return; }
+    const q = tune.tip(...intoFig(p, it.fig)); if (!q) { noTip(); return; }
     let e = null; try { e = await window.Eq.make(q.tex); } catch (x) { console.error(x); } if (n !== tipTurn) return;
     tip = { p, tex: q.tex, e }; $('tipName').textContent = q.title; $('tipSay').textContent = q.say || ''; $('tipKeep').hidden = !e; const cv = $('tipEq'), card = $('tip'); cv.hidden = !e; card.hidden = $('tipDot').hidden = false; card.style.left = card.style.top = 0;
     if (e) { const z = min(19, (min(540, W * px * 0.9) - 28) / e.w), r = window.devicePixelRatio || 1; cv.style.width = e.w * z + 'px'; cv.style.height = e.h * z + 8 + 'px'; cv.width = Math.ceil(e.w * z * r); cv.height = Math.ceil((e.h * z + 8) * r); const c = cv.getContext('2d'); paint(c, window.Eq.place(e, 0, 4 * r, z * r, 0, getComputedStyle(card).color)); }
-    const z = q.at && [q.at[0] * k, q.at[1] * k], s = z ? [o[0] + z[0] * Math.cos(a) - z[1] * Math.sin(a), o[1] + z[0] * Math.sin(a) + z[1] * Math.cos(a)] : p;
+    const s = q.at ? turnFig(q.at, it.fig) : p;
     const x = s[0] * px, y = s[1] * px, w = card.offsetWidth, h = card.offsetHeight, up = y - h - 18; $('tipDot').style.left = x + 'px'; $('tipDot').style.top = y + 'px';
     card.style.left = max(4, min(W * px - w - 4, x - w / 2)) + 'px'; card.style.top = (up >= 4 ? up : y + 18 + h <= H * px - 4 ? y + 18 : max(4, H * px - h - 4)) + 'px';
     if (up < 4 && y + 18 + h > H * px - 4) card.style.left = (x > W * px / 2 ? max(4, x - w - 18) : min(W * px - w - 4, x + 18)) + 'px';
@@ -1157,12 +1172,12 @@
     }));
     $('tune').hidden = false; sel = new Set(); refresh();     // the frame around the figure would be in the way
   }
-  function closeTune() { settle(); noTip(); tapping(false); tune = null; $('tune').hidden = true; refreshSel(); }
+  function closeTune() { settle(); noTip(); tapping(false); tune = null; $('tune').hidden = true; refreshSel(); drawLive(); }
   // After any change of the board: the panel shows the values of its figure, and closes when that is gone.
   function refreshTune() {
     if (!tune || tune.was || g) return; const it = slide().id === tune.id && figOf(tune.fg); if (!it) { clearTimeout(tune.timer); noTip(); tapping(false); tune = null; $('tune').hidden = true; return; }
     if (tune.shown === it.fig.v) return; tune.shown = it.fig.v; tune.sync.forEach(f => f());
-    try { const b = window.Aero.build(it.fig.id, it.fig.v, textWidth, it.fig.held); tune.flow = b.flow; tune.tip = b.tip; tell(b.note); } catch (e) { tune.flow = tune.tip = null; say(e.message, true); }
+    try { const b = window.Aero.build(it.fig.id, it.fig.v, textWidth, it.fig.held); tune.flow = b.flow; tune.tip = b.tip; tune.handles = b.handles; tell(b.note); if (b.handles) liveSoon(); } catch (e) { tune.flow = tune.tip = null; say(e.message, true); }
     buttons(); explain(); stir();
   }
   function picture(cv, items) { const b = boxOf(items), c = start(cv, true), k = min(1.6, 1504 / (b[2] - b[0]), 828 / (b[3] - b[1])); c.translate(800, 450); c.scale(k, k); c.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); paint(c, items.flatMap(itemOps)); }
