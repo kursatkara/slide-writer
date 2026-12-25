@@ -1044,8 +1044,8 @@
     s.onchange = () => { const q = steps[s.value]; s.value = ''; if (q) question(q); }; tune.steps = steps; tune.lesson = l; buttons();
   }
   function buttons() {                 // which of them show: while a question or the tutorial is open, only what it needs
-    if (!tune || !tune.steps) return; const it = figOf(tune.fg), ref = it && it.fig.v.ref, on = !!tune.guide;
-    $('tRuns').hidden = on; $('tLesson').hidden = on || !tune.lesson.length; $('tAsk').hidden = on || !tune.steps.length; $('tCmp').hidden = on; $('tGuide').hidden = !on;
+    if (!tune || !tune.steps) return; const it = figOf(tune.fg); if (!it) return; const ref = it.fig.v.ref, on = !!tune.guide;
+    $('tFlow').parentNode.hidden = !!window.Aero.list.find(t => t.id === it.fig.id).play.still; $('tRuns').hidden = on; $('tLesson').hidden = on || !tune.lesson.length; $('tAsk').hidden = on || !tune.steps.length; $('tCmp').hidden = on; $('tGuide').hidden = !on;
     $('tCmp').setAttribute('aria-pressed', !!ref); $('tCmp').textContent = ref ? 'Stop comparing' : 'Compare'; $('tSwap').hidden = !ref; if (ref) $('tSwap').textContent = `Change ${it.fig.v.tag === 'A' ? 'B' : 'A'}`;
   }
   const tell = (note, bad) => (tune && tune.text && !bad ? say(tune.text) : say(note, bad));
