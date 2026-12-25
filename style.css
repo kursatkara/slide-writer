@@ -86,21 +86,21 @@ dialog p { margin: 0 0 14px; color: var(--quiet); }
 dialog label { display: flex; align-items: center; gap: 9px; padding: 6px 0; }
 dialog input { accent-color: var(--accent); width: 17px; height: 17px; }
 .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-#dAero { width: min(980px, 96vw); max-width: none; max-height: 94dvh; padding: 16px 18px; overflow: hidden; }
-#dAero form { display: flex; flex-direction: column; max-height: calc(94dvh - 34px); }
+#dAero, #dEq { width: min(980px, 96vw); max-width: none; max-height: 94dvh; padding: 16px 18px; overflow: hidden; }
+#dAero form, #dEq form { display: flex; flex-direction: column; max-height: calc(94dvh - 34px); }
 #dAero h3 { margin: 0; font-size: 15px; }
 .aero { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; min-height: 0; flex: 1; }
-#aList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; overflow-y: auto; padding: 3px; }
-#aList h3 { grid-column: 1 / -1; margin-top: 8px; font-size: 13px; color: var(--quiet); }
-#aList h3:first-child { margin-top: 0; }
-#aList button { display: flex; flex-direction: column; gap: 4px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: none; font-size: 13px; line-height: 1.25; text-align: left; }
-#aList button:hover { background: var(--hover); }
-#aList button[aria-pressed=true] { outline: 3px solid var(--accent); }
-#aList canvas { width: 100%; aspect-ratio: 16/9; border-radius: 4px; background: #fff; }
-#aSide { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 3px; }
+#aList, #eList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; overflow-y: auto; padding: 3px; }
+#aList h3, #eList h3 { grid-column: 1 / -1; margin-top: 8px; font-size: 13px; color: var(--quiet); }
+#aList h3:first-child, #eList h3:first-child { margin-top: 0; }
+#aList button, #eList button { display: flex; flex-direction: column; gap: 4px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: none; font-size: 13px; line-height: 1.25; text-align: left; }
+#aList button:hover, #eList button:hover { background: var(--hover); }
+#aList button[aria-pressed=true], #eList button[aria-pressed=true] { outline: 3px solid var(--accent); }
+#aList canvas, #eList canvas { width: 100%; aspect-ratio: 16/9; border-radius: 4px; background: #fff; }
+#aSide, #eSide { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 3px; }
 #aView { width: 100%; aspect-ratio: 16/9; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-#aSide > * { flex-shrink: 0; }
-#aNote { margin: 0; min-height: 4.2em; user-select: text; -webkit-user-select: text; }
+#aSide > *, #eSide > * { flex-shrink: 0; }
+#aNote, #eNote { margin: 0; min-height: 4.2em; user-select: text; -webkit-user-select: text; }
 #aParams { display: flex; flex-wrap: wrap; gap: 6px 22px; }
 #aParams label, #aParams .field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; color: var(--quiet); font-size: 13px; }
 #aParams input:not([type=checkbox]), #aParams select { width: auto; height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--chrome); color: var(--text); font-size: 16px; }
@@ -112,11 +112,16 @@ dialog input { accent-color: var(--accent); width: 17px; height: 17px; }
 #dFoil .col input, #dFoil textarea { width: 100%; height: auto; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--chrome); color: var(--text); font: 16px/1.35 inherit; font-family: inherit; }
 #dFoil textarea { font-family: ui-monospace, monospace; font-size: 16px; resize: vertical; user-select: text; -webkit-user-select: text; } .step .tb { width: 40px; padding: 0; font-size: 18px; color: var(--text); }
 @media (max-width: 760px) { .aero { grid-template-columns: 1fr; grid-template-rows: minmax(110px, 26dvh) minmax(0, 1fr); } #aList { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } }
+@media (max-width: 760px) { #dEq .aero { grid-template-rows: minmax(110px, 24dvh) minmax(0, 1fr); } #eList { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); } }
 #dBoards { width: min(760px, 94vw); max-height: 92dvh; overflow: hidden; } #dBoards form { display: flex; flex-direction: column; max-height: calc(92dvh - 42px); } #dBoards p { margin-bottom: 10px; } #bErr:empty { display: none; }
 #bList { list-style: none; margin: 0; padding: 3px; flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
 .bd { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--text); text-align: left; overflow-wrap: anywhere; } .bd:hover { background: var(--hover); } .bd[aria-current] { outline: 3px solid var(--accent); }
 .bd-p { display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; border-radius: 4px; background: #fff; border: 1px solid var(--line); } .bd > span:last-child, .bd-n { font-size: 13px; color: var(--quiet); }
 .bd-a { display: flex; justify-content: flex-end; gap: 4px; min-height: 42px; margin-top: 4px; } .tb.bad { border-color: var(--danger); color: var(--danger); } #dBoards .bd-n { margin: 12px 0 0; }
+#eList { grid-template-columns: 1fr; } #eList canvas { aspect-ratio: 48/11; } #dEq h3 { margin-bottom: 0; }
+#eView { width: 100%; aspect-ratio: 112/30; border: 1px solid var(--line); border-radius: 6px; background: #fff; } #eNote { min-height: 2.8em; } #eSide label { padding: 0; color: var(--quiet); font-size: 13px; }
+#eText { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--chrome); color: var(--text); font: 16px/1.4 ui-monospace, monospace; resize: vertical; user-select: text; -webkit-user-select: text; }
+#eKeys { display: flex; flex-wrap: wrap; gap: 4px; } #eKeys .tb { min-width: 40px; height: 40px; padding: 0 9px; font-size: 16px; }
 dialog .err { color: var(--danger); margin: 8px 0 0; }
 
 body.full #top, body.full #panel { display: none; }

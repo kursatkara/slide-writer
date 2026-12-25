@@ -5,6 +5,7 @@
                    poly = straight pieces with sharp corners, what the eraser leaves of a shape
      { t: 'shape', color, w, fill, dash?, sh }       sh = geometry, see js/ink-shapes.js
      { t: 'text',  color, size, x, y, a?, text }     a = angle around x, y
+     { t: 'eq',    color, size, x, y, a?, tex, em }  an equation in LaTeX, see js/eq.js; em = [width, height] in ems
      { t: 'pic',   src, x, y, w, h, a? }             src = the name of a stored picture
    Items with the same grp are picked, moved and copied together. Closed ink with fill is tinted inside.
    A slide is { id, paper, items }. One from an opened PDF also has pdf: { src, page } and size: [width, height, points per
@@ -57,7 +58,7 @@
   function kind() {
     if (set.tool !== 'select') return set.tool;
     const p = picked().filter(i => i.t !== 'pic');
-    return !p.length ? null : p.every(i => i.t === 'text') ? 'text' : p.every(i => i.hl) ? 'hl' : p.every(i => i.pencil) ? 'pencil' : p.every(i => i.sh) ? 'shape' : 'pen';
+    return !p.length ? null : p.every(i => i.size) ? 'text' : p.every(i => i.hl) ? 'hl' : p.every(i => i.pencil) ? 'pencil' : p.every(i => i.sh) ? 'shape' : 'pen';
   }
   const width = k => WIDTHS[k][set.w[k]];
 
@@ -165,7 +166,7 @@
     if (it.fill && !s.a) out.unshift({ d, fill: it.color, alpha: true });
     return out;
   }
-  const itemOps = it => (it.t === 'ink' ? inkOps(it) : it.t === 'shape' ? shapeOps(it) : it.t === 'pic' ? [{ pic: it.src, x: it.x, y: it.y, W: it.w, H: it.h, a: it.a || 0 }]
+  const itemOps = it => (it.t === 'ink' ? inkOps(it) : it.t === 'shape' ? shapeOps(it) : it.t === 'pic' ? [{ pic: it.src, x: it.x, y: it.y, W: it.w, H: it.h, a: it.a || 0 }] : it.t === 'eq' ? eqOps(it)
     : [{ text: it.text.split('\n'), x: it.x, y: it.y, a: it.a || 0, size: it.size, color: it.color }]);
   const PAPER = {
     blank: () => [],
@@ -201,7 +202,8 @@
   /* ---------- geometry of items ---------- */
   const ruler = document.createElement('canvas').getContext('2d');
   const textWidth = (t, size) => { ruler.font = FONT(size); return ruler.measureText(t).width; };
-  const sizeOf = it => { if (it.t === 'pic') return [it.w, it.h]; const l = it.text.split('\n'); return [max(...l.map(t => textWidth(t, it.size))), l.length * it.size * 1.25]; };
+  const sizeOf = it => { if (it.t === 'pic') return [it.w, it.h]; if (it.t === 'eq') return [it.em[0] * it.size, it.em[1] * it.size]; const l = it.text.split('\n'); return [max(...l.map(t => textWidth(t, it.size))), l.length * it.size * 1.25]; };
+  const BOXED = { text: true, pic: true, eq: true };        // picked by the box around them
   function outline(it) {
     if (it.t === 'ink') return it.pts;
     if (it.t === 'shape') return S.path(it.sh);
@@ -223,7 +225,7 @@
     const b = box(it);
     if (x < b[0] - r || y < b[1] - r || x > b[2] + r || y > b[3] + r) return false;
     const p = outline(it);
-    if (it.t === 'text' || it.t === 'pic') return inside(x, y, p) || p.some((q, i) => i && segDist(x, y, p[i - 1], q) <= r);
+    if (BOXED[it.t]) return inside(x, y, p) || p.some((q, i) => i && segDist(x, y, p[i - 1], q) <= r);
     if (it.fill && !(it.sh && it.sh.a) && inside(x, y, p)) return true;
     return p.length === 1 ? hypot(x - p[0][0], y - p[0][1]) <= r + it.w / 2 : p.some((q, i) => i && segDist(x, y, p[i - 1], q) <= r + it.w / 2);
   }
@@ -232,7 +234,7 @@
   function within(loop) {
     return slide().items.filter(it => {
       const p = outline(it);
-      if (it.t === 'text' || it.t === 'pic') return inside((p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2, loop);
+      if (BOXED[it.t]) return inside((p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2, loop);
       if (p.length === 1) return inside(p[0][0], p[0][1], loop);
       let all = 0, inn = 0;
       p.forEach((b, i) => {
@@ -360,7 +362,7 @@
   const ICON = {
     select: '<path d="M6 3l12 9-5.4 1L10 19z"/>', pen: '<path d="M4 20l1-4L16.5 4.500a2 2 0 0 1 3 3L8 19z M14.500 6.500l3 3"/>', hl: '<path d="M9 14l-3 3 1.500 1.500H11l1-1.500z M9 14L17 5l3 3-8 9 M4 21h16"/>',
     eraser: '<path d="M8 20l-4.500-4.500a1.500 1.500 0 0 1 0-2L13 4l7 7-9 9z M8.500 8.500l7 7 M11 20h9"/>', pencil: '<path d="M12 21l-3.500-7V3h7v11z M8.500 14h7 M12 21v-2.500 M12 3v8"/>', pic: '<rect x="3" y="5" width="18" height="14" rx="1.500"/><circle cx="8.500" cy="10" r="1.600"/><path d="M4 18l5.500-5 3 2.500L16 12l5 5"/>',
-    aero: '<path d="M3 13c1.500-5.500 9-6.500 18 1-7 1.500-16 3-18-1z M8 5.500c3-1.500 6-1 9 1 M7 19.500h9"/>', shape: '<path d="M3 3h10v10H3z M16.500 9.600a6 6 0 1 1-6.900 6.900"/>', text: '<path d="M5 7V5h14v2 M12 5v14 M9 19h6"/>', laser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3"/>',
+    eq: '<path d="M17 7V5H6l6 7-6 7h11v-2"/>', aero: '<path d="M3 13c1.500-5.500 9-6.500 18 1-7 1.500-16 3-18-1z M8 5.500c3-1.500 6-1 9 1 M7 19.500h9"/>', shape: '<path d="M3 3h10v10H3z M16.500 9.600a6 6 0 1 1-6.900 6.900"/>', text: '<path d="M5 7V5h14v2 M12 5v14 M9 19h6"/>', laser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3"/>',
     panel: '<rect x="3" y="5" width="18" height="14" rx="1.500"/><path d="M9 5v14"/>', full: '<path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5"/>', prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', add: '<path d="M12 5v14 M5 12h14"/>',
     undo: '<path d="M8 5L4 9l4 4 M4 9h10a5.500 5.500 0 0 1 0 11h-4"/>', redo: '<path d="M16 5l4 4-4 4 M20 9H10a5.500 5.500 0 0 0 0 11h4"/>', trash: '<path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="1.500"/><path d="M16 8V4H4v12h4"/>', up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>'
@@ -386,10 +388,10 @@
   }
   function pickWidth(k, n) {
     set.w[k] = n; keep(); const w = WIDTHS[k][n];
-    if (ed) { ed.size = w; placeText(); } else dress(k, i => (i.t === 'text' ? (k === 'text' ? { ...i, size: w } : i) : { ...i, w }));
+    if (ed) { ed.size = w; placeText(); } else dress(k, i => (i.size ? (k === 'text' ? { ...i, size: w } : i) : { ...i, w }));
     refreshBar(); drawLive();
   }
-  function pickDash(k, d) { set.dash[k] = d; keep(); dress(k, i => { if (i.t === 'text') return i; const o = { ...i }; delete o.dash; delete o.off; if (d) o.dash = d; return o; }); refreshBar(); }
+  function pickDash(k, d) { set.dash[k] = d; keep(); dress(k, i => { if (i.size) return i; const o = { ...i }; delete o.dash; delete o.off; if (d) o.dash = d; return o; }); refreshBar(); }
 
   // The panel over the toolbar: which shape, how thick, which line, and what the eraser takes away.
   const pop = $('pop');
@@ -405,7 +407,7 @@
     if (set.tool === 'shape') parts.push(group('Shape', KINDS.map(([id, name, d]) => btn(name, `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, set.kind === id, () => pickKind(id)))));
     parts.push(group(k === 'text' || k === 'eraser' ? 'Size' : 'Thickness', WIDTHS[k].map((w, n) => btn(['Extra small', 'Small', 'Medium', 'Large', 'Extra large'][n],
       k === 'text' ? `<b style="font-size:${[12, 15, 19, 24, 30][n]}px">A</b>` : k === 'eraser' ? `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="${[5, 8, 11, 14, 18][n]}"/></svg>` : lineIcon(k === 'hl' ? [5, 8, 11, 15, 20][n] : [1.2, 2.2, 3.5, 5.5, 8.5][n]),
-      p.length ? p.every(q => (q.t === 'text' ? q.size : q.w) === w) : set.w[k] === n, () => pickWidth(k, n), 'ib wide'))));
+      p.length ? p.every(q => (q.size || q.w) === w) : set.w[k] === n, () => pickWidth(k, n), 'ib wide'))));
     if (isLine(k)) parts.push(group('Line', DASHES.map(([d, name]) => btn(name, lineIcon(2.4, d), p.length ? p.every(q => (q.dash || '') === d) : set.dash[k] === d, () => pickDash(k, d), 'ib wide'))));
     const closed = p.filter(i => i.sh && !i.sh.a);
     if (closed.length || (set.tool === 'shape' && !['line', 'arrow', 'curve'].includes(set.kind))) {
@@ -447,7 +449,7 @@
   let tapped = null;
   function refreshSel() {
     const el = $('selbar'), on = set.tool === 'select' && !g && !ed;
-    const list = !on ? [] : sel.size ? [['Duplicate', duplicate], ['Copy', copy], ['Cut', () => { copy(); trash(); }], ['Delete', trash], ...(picked().some(i => i.grp) ? [['Ungroup', () => regroup()]] : sel.size > 1 ? [['Group', () => regroup(uid())]] : [])]
+    const list = !on ? [] : sel.size ? [['Duplicate', duplicate], ['Copy', copy], ['Cut', () => { copy(); trash(); }], ['Delete', trash], ...(sel.size === 1 && picked()[0].t === 'eq' ? [['Edit', () => openEq(picked()[0])]] : []), ...(picked().some(i => i.grp) ? [['Ungroup', () => regroup()]] : sel.size > 1 ? [['Group', () => regroup(uid())]] : [])]
       : tapped ? [['Paste', pasteAny], ...(slide().items.length ? [['Select all', selectAll]] : [])] : [];
     el.hidden = !list.length; if (!list.length) return;
     el.replaceChildren(...list.map(([name, fn]) => { const b = make('button', 'tb', '', fn); b.textContent = name; return b; }));
@@ -564,7 +566,7 @@
     pickTool(set.tool === 'eraser' ? before : 'eraser'); refresh(); toast(TOOLS[set.tool][0].split(':')[0], true);
     return true;
   }
-  live.addEventListener('dblclick', e => { const p = at(e), it = hit(...p, 6 / px); if (set.tool === 'select' && it && it.t === 'text') openText(it); });
+  live.addEventListener('dblclick', e => { const p = at(e), it = hit(...p, 6 / px); if (set.tool === 'select' && it && it.t === 'text') openText(it); else if (set.tool === 'select' && it && it.t === 'eq') openEq(it); });
 
   function stop(cancel) {
     const x = g; g = null; clearTimeout(x.timer);
@@ -649,7 +651,7 @@
       last = q; let changed = false;
       const items = slide().items.flatMap(it => {
         if (it.t === 'pic' || !path.some(c => touches(it, c[0], c[1], r))) return [it];   // pictures are deleted with the select tool
-        if (set.whole || it.t === 'text') { changed = true; return []; }
+        if (set.whole || it.t === 'text' || it.t === 'eq') { changed = true; return []; }
         const line = outline(it), pts = [line[0]], far = [it.off || 0];   // extra points, so that a cut falls where the eraser is
         line.forEach((b, i) => {
           if (!i) return;
@@ -704,7 +706,7 @@
     const choose = () => { if (it && e.shiftKey) { const off = sel.has(it.id); all.forEach(i => (off ? sel.delete(i) : sel.add(i))); } else sel = new Set(all); if (!it && (!had || clip)) tapped = p; };
     if (b && !e.shiftKey && p[0] > b[0] - m && p[0] < b[2] + m && p[1] > b[1] - m && p[1] < b[3] + m) { drag(); g.up = () => { if (g.far < 4) choose(); }; return; }
     // The mouse picks up any mark at once. A pen or finger does so with text, pictures and groups; over lines and shapes it draws a loop.
-    if (it && !e.shiftKey && (mouse || it.grp || it.t === 'text' || it.t === 'pic')) { sel = all; refreshBar(); drag(); return; }
+    if (it && !e.shiftKey && (mouse || it.grp || BOXED[it.t])) { sel = all; refreshBar(); drag(); return; }
     const kept = e.shiftKey ? [...sel] : [], trail = [p];
     g.move = q => {
       if (g.far < 4) return;
@@ -724,7 +726,7 @@
   // Only a focus set in the tap itself shows the iPad's keyboard: the box opens in the touchend, or in the click of a mouse.
   let textAt = null;
   function startText() { g.up = q => { textAt = q; }; }
-  function openTapped() { const q = textAt; textAt = null; if (!q || set.tool !== 'text') return; const it = hit(...q, 4 / px); it && it.t === 'text' ? openText(it) : openText(null, q); }
+  function openTapped() { const q = textAt; textAt = null; if (!q || set.tool !== 'text') return; const it = hit(...q, 4 / px); it && it.t === 'eq' ? openEq(it) : it && it.t === 'text' ? openText(it) : openText(null, q); }
   live.addEventListener('click', openTapped);
   function openText(it, p) {
     endText(); sel = new Set(); tapped = null;
@@ -892,6 +894,58 @@
     if (clip) pasteClip(at); else toast('Nothing to paste yet. Copy marks or a picture first.', true);
   }
 
+  /* ---------- equations (js/eq.js) ---------- */
+  const setting = new Set(), eqDrawn = new WeakMap();      // equations being set; the operations of each item
+  function eqOps(it) {
+    let o = eqDrawn.get(it); if (o) return o;
+    const e = window.Eq.get(it.tex);
+    if (e) { o = window.Eq.place(e, it.x, it.y, it.size, it.a, it.color); eqDrawn.set(it, o); return o; }
+    if (e === undefined && !setting.has(it.tex)) {
+      setting.add(it.tex);
+      window.Eq.make(it.tex).catch(x => console.error(x)).then(() => { setting.delete(it.tex); if (setting.size) return; painted = null; thumbs.forEach(t => { if (t.s && t.s.items.some(i => i.t === 'eq')) t.s = null; }); refresh(); });
+    }
+    return [{ text: [it.tex.replace(/\s+/g, ' ').slice(0, 60)], x: it.x, y: it.y, a: it.a || 0, size: 16, color: '#7a7f87' }];     // until it is set, or when it cannot be
+  }
+  const readyEqs = d => Promise.all([...new Set(d.slides.flatMap(s => s.items.filter(i => i.t === 'eq').map(i => i.tex)))].map(t => window.Eq.make(t).catch(() => {})));
+  let eqItem = null, eqNow = null, eqTurn = 0;             // the equation that is edited; the one in the preview, and its number
+  function drawEq(cv, e, most) {                           // in the middle of a canvas
+    const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); if (!e) return;
+    const z = min(most, 0.92 * cv.width / e.w, 0.86 * cv.height / e.h); paint(c, window.Eq.place(e, (cv.width - e.w * z) / 2, (cv.height - e.h * z) / 2, z, 0, '#1b1b1f'));
+  }
+  async function previewEq() {
+    const n = ++eqTurn, tex = $('eText').value, known = window.Eq.list.find(x => x.tex === tex); eqNow = null; $('eAdd').disabled = true; let e = null, bad = '';
+    document.querySelectorAll('#eList button').forEach(b => b.setAttribute('aria-pressed', !!known && b.dataset.title === known.title));
+    if (tex.trim()) { try { e = await window.Eq.make(tex); } catch (x) { bad = x.message; } }
+    if (n !== eqTurn) return;
+    $('eNote').textContent = bad || (known ? known.note : ''); $('eNote').classList.toggle('err', !!bad);
+    if (!bad) drawEq($('eView'), e, 88); if (e) { eqNow = { tex, e }; $('eAdd').disabled = false; }
+  }
+  function openEq(it) {
+    endText(); closePop(); eqItem = it && it.t === 'eq' ? it : null; const box = $('eList');
+    if (!box.children.length) {
+      let name = ''; const jobs = [];
+      window.Eq.list.forEach(q => {
+        if (q.group !== name) { name = q.group; const h = document.createElement('h3'); h.textContent = name; box.append(h); }
+        const b = make('button', '', '', () => { $('eText').value = q.tex; previewEq(); }), cv = document.createElement('canvas'), t = make('span'); b.type = 'button'; b.dataset.title = q.title; cv.width = 480; cv.height = 110; t.textContent = q.title; b.append(cv, t); box.append(b); jobs.push([q, cv]);
+      });
+      window.Eq.load().then(async () => { for (const [q, cv] of jobs) { drawEq(cv, await window.Eq.make(q.tex), 40); await new Promise(ok => setTimeout(ok, 0)); } }).catch(e => { box.replaceChildren(); $('eNote').textContent = e.message; $('eNote').classList.add('err'); });
+      $('eKeys').replaceChildren(...window.Eq.KEYS.map(([label, tex]) => { const b = make('button', 'tb', tex.trim().replace('|', '') || 'New line', () => typeEq(tex)); b.type = 'button'; b.textContent = label; b.onpointerdown = b.onmousedown = e => e.preventDefault(); return b; }));
+    }
+    if (eqItem) $('eText').value = eqItem.tex;
+    $('eAdd').textContent = eqItem ? 'Change' : 'Add to slide'; $('dEq').showModal(); previewEq();
+  }
+  function typeEq(tex) {               // puts a piece at the cursor, around what is selected; | is where the cursor goes
+    const t = $('eText'), a = t.selectionStart, b = t.selectionEnd, i = tex.indexOf('|'), inner = i < 0 ? '' : t.value.slice(a, b), put = tex.replace('|', () => inner);
+    t.setRangeText(put, a, b, 'end'); if (i >= 0) { const p = inner ? (/\{\}$/.test(tex) ? a + put.length - 1 : a + put.length) : a + i; t.setSelectionRange(p, p); } t.focus(); previewEq();
+  }
+  function addEq() {
+    if (!eqNow) return; const { tex, e } = eqNow, was = eqItem && slide().items.find(i => i.id === eqItem.id); $('dEq').close();
+    if (set.tool !== 'select') pickTool('select'); tapped = null;
+    if (was) { sel = new Set([was.id]); if (was.tex !== tex) editItems(slide().items.map(i => (i === was ? { ...i, tex, em: [e.w, e.h] } : i))); else refresh(); return; }
+    const size = min(width('text'), 0.92 * W / e.w, 0.9 * H / e.h), it = { id: uid(), t: 'eq', color: set.ink, size, x: r1((W - e.w * size) / 2), y: r1((H - e.h * size) / 2), tex, em: [e.w, e.h] };
+    sel = new Set([it.id]); editItems([...slide().items, it]);
+  }
+
   /* ---------- aerodynamics figures (js/aero.js) ---------- */
   const values = {};                   // what was typed for each figure
   let figure = 'airfoil', made = null;
@@ -997,7 +1051,7 @@
   let list = null, listed;              // the index in memory, so that the last save of a closing page needs no reading
   const listReady = new Promise(ok => { listed = ok; });
   let board = uid(), stored = false, changed = 0;       // the open board: its name, whether it is in the database, when it was changed
-  let saveT = 0, face = { s: null, pic: '' };
+  let saveT = 0, saving = 0, face = { s: null, pic: '' };
   const usesOf = d => [...new Set(d.slides.flatMap(s => [...(s.items || []).filter(i => i.t === 'pic').map(i => i.src), ...(s.pdf ? [s.pdf.src] : [])]))];
   function faceOf(d) {                 // a small picture of the first slide
     const t = thumbs.get(d.slides[0].id);
@@ -1011,16 +1065,23 @@
   function savePlace() { if (canSave && stored && !saveT) saveT = setTimeout(saveNow, 1500); }     // which slide is shown
   async function saveNow() {
     clearTimeout(saveT); saveT = 0; if (!canSave) return false;
-    if (!list) await listReady;
+    saving++; if (!list) await listReady;
     const d = doc, id = board, me = { id, title: d.title, at: changed, n: d.slides.length, uses: usesOf(d), pic: faceOf(d) };
     try {
       const l = [...list.filter(x => x.id !== id), me];
-      const end = boards('readwrite', s => { s.put({ doc: d, cur }, 'b:' + id); s.put(id, 'open'); s.put(l, 'index'); if (s.transaction.commit) s.transaction.commit(); }); list = l; await end;
+      const end = boards('readwrite', s => { s.put({ doc: d, cur }, 'b:' + id); s.put(id, 'open'); s.put(l, 'index'); if (s.transaction.commit) s.transaction.commit(); }); list = l; await end; if (d === doc) aside.clear();
       if (id === board) { stored = true; if (d === doc) status('Saved on this device'); }
       return true;
-    } catch (e) { status('Not saved. Use Save copy.'); return false; }
+    } catch (e) { status('Not saved. Use Save copy.'); return false; } finally { saving--; }
   }
-  const flush = () => { if (ed) endText(); if (saveT) saveNow(); };
+  // The browser may end a closing page before the database has stored the last change. So the board is also put aside here,
+  // which is done at once, and the next start takes it if it is newer than what the database has.
+  const aside = {
+    put() { try { localStorage.setItem('slide-writer-aside', JSON.stringify({ id: board, at: changed, doc, cur })); } catch (e) { /* no room or no storage */ } },
+    get() { try { return JSON.parse(localStorage.getItem('slide-writer-aside')); } catch (e) { return null; } },
+    clear() { try { localStorage.removeItem('slide-writer-aside'); } catch (e) { /* no storage */ } }
+  };
+  const flush = () => { if (ed) endText(); if (canSave && (saveT || saving)) aside.put(); if (saveT) saveNow(); };
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 
@@ -1091,6 +1152,7 @@
       if (i.t === 'ink') { Object.assign(o, { w: pos(i.w), pts: i.pts.map(q => (q.length > 2 ? [...pt(q), ...q.slice(2, 4).map(num)] : pt(q))) }); for (const k of ['hl', 'pencil', 'poly']) if (i[k]) o[k] = true; if (i.off) o.off = num(i.off); if (i.poly && i.fill) o.fill = true; if (!o.pts.length) throw new Error('empty stroke'); }
       else if (i.t === 'shape') Object.assign(o, { w: pos(i.w), sh: shape(i.sh), fill: !!i.fill });
       else if (i.t === 'text') Object.assign(o, { x: num(i.x), y: num(i.y), size: pos(i.size), text: String(i.text), ...(i.a ? { a: num(i.a) } : {}) });
+      else if (i.t === 'eq') Object.assign(o, { x: num(i.x), y: num(i.y), size: pos(i.size), tex: String(i.tex).slice(0, 5000), em: [pos(i.em[0]), pos(i.em[1])], ...(i.a ? { a: num(i.a) } : {}) });
       else if (i.t === 'pic') { delete o.color; Object.assign(o, { src: String(i.src), x: num(i.x), y: num(i.y), w: pos(i.w), h: pos(i.h), ...(i.a ? { a: num(i.a) } : {}) }); }
       else throw new Error('unknown item');
       if (i.grp) o.grp = String(i.grp).slice(0, 20);
@@ -1149,7 +1211,7 @@
     if (!list.length) { err.textContent = 'Every slide is empty. Write something first, or include empty slides.'; err.hidden = false; return; }
     $('goPdf').disabled = true;
     try {
-      await readyPics({ slides: list });
+      await readyPics({ slides: list }); await readyEqs({ slides: list });
       const page = s => { const [w, h, k] = sizeOfSlide(s); return { ops: slideOps(s), w, h, k, ...(s.pdf || {}) }; }, find = {}, job = { title: doc.title, font: FONT, pages: list.map(page), grain: grainOf, grainSize: GRAIN, picture: id => find[id] || pics.get(id) }, files = {}, on = usedBooks({ slides: list });
       for (const id of on) files[id] = (await bookOf(id)).bytes;
       let pdf, flat = false;
@@ -1189,6 +1251,7 @@
   $('toast').lastChild.onclick = () => { $('toast').hidden = true; onToast ? onToast() : travel(undo, redo); };
   $('bStyle').onclick = togglePop;
   $('bAero').onclick = openAero; $('aAdd').onclick = addFigure; $('fUse').onclick = useFoil; $('fPick').onclick = () => $('fFile').click(); $('fFile').onchange = e => { readFoil(e.target.files[0]); e.target.value = ''; };
+  $('bEq').onclick = () => openEq(); $('eAdd').onclick = addEq; $('eText').oninput = previewEq;
   $('bPic').onclick = () => $('picFile').click();
   $('picFile').onchange = () => { const f = $('picFile').files[0]; $('picFile').value = ''; if (f) insertPic(f); };
   $('bFinger').onclick = () => { fingers = !fingers; refreshBar(); };
@@ -1231,6 +1294,7 @@
     else if (KEYS[k]) { done(); pickTool('shape'); pickKind(KEYS[k]); }
     else if (k === 'i') $('bPic').click();
     else if (k === 'm') { done(); openAero(); }
+    else if (k === 'q') { done(); openEq(); }
     else { const t = Object.keys(TOOLS).find(t => TOOLS[t][1].toLowerCase() === k); if (t) { done(); pickTool(t); if (t === 'shape') togglePop(); } }
   });
 
@@ -1265,14 +1329,16 @@
     canSave = await lock(); $('lockNote').hidden = canSave;
     try {
       // The one board from before there were several becomes the first in the list.
-      const r = await boards('readwrite', (s, o) => {
+      const kept = canSave && aside.get(), r = await boards('readwrite', (s, o) => {
         const a = s.get('index'), b = s.get('current'), c = s.get('open');
         c.onsuccess = () => {
-          o.open = c.result; o.l = a.result || []; const v = b.result; if (!v) return;
-          const id = uid(), slides = v.doc.slides; s.put(v, 'b:' + id); s.delete('current');
-          s.put(o.l = [...o.l, { id, title: v.doc.title || 'Untitled board', at: Date.now(), n: slides.length, uses: usesOf(v.doc), pic: '' }], 'index'); if (!o.open) s.put(o.open = id, 'open');
+          o.open = c.result; o.l = a.result || []; const v = b.result;
+          const add = (id, v, at) => { s.put({ doc: v.doc, cur: v.cur }, 'b:' + id); s.put(o.l = [...o.l.filter(x => x.id !== id), { id, title: v.doc.title || 'Untitled board', at, n: v.doc.slides.length, uses: usesOf(v.doc), pic: '' }], 'index'); };
+          if (v) { const id = uid(); add(id, v, Date.now()); s.delete('current'); if (!o.open) s.put(o.open = id, 'open'); }
+          if (kept && !o.l.some(x => x.id === kept.id && x.at >= kept.at)) { add(kept.id, kept, kept.at); s.put(o.open = kept.id, 'open'); }
         };
       });
+      if (kept) aside.clear();
       list = r.l; listed();
       if (r.open && !undo.length && !stored && !saveT) { const l = await listBoards(); await openBoard(l.some(x => x.id === r.open) ? r.open : (l[0] || { id: board }).id); }
       if (stored && !face.pic) savePlace();

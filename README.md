@@ -16,6 +16,9 @@ page: no server, no account, no build step, and nothing you write leaves your co
   boundary layers, control volumes, shocks, expansion fans, nozzles and charts. Set the airfoil,
   angle or Mach number and the figure is computed from the governing relations (`js/aero.js`; the
   picker says which theory each one uses). A figure is a group of ordinary marks; **Ungroup** takes it apart.
+- Equations: type LaTeX, or pick from a list for aerodynamics (conservation laws, thin airfoil theory, finite wings,
+  boundary layers, isentropic flow, shocks). They stay sharp at any size and in the PDF. Tap **Edit** on a selected one
+  to change it. `align`, `\bm`, `\mathcal`, `\overline` and most of amsmath work; packages and `\ref` do not.
 - Select marks by drawing a loop around them, then move, resize, turn, recolor, duplicate, copy,
   cut or delete them.
 - Two quick taps with a stylus switch to the eraser and back.
@@ -41,7 +44,7 @@ page: no server, no account, no build step, and nothing you write leaves your co
 | V | Select | G | Triangle |
 | K | Laser pointer | I | Insert a picture |
 | F | Full screen | N | New slide |
-| M | Aerodynamics figures | | |
+| M | Aerodynamics figures | Q | Equation |
 | Page Up | Previous slide | Page Down | Next slide |
 
 Ctrl (or Cmd) with Z, Shift+Z, C, X, V, D, A and S also work. Hold Shift while drawing for
@@ -71,4 +74,4 @@ For a private repository this needs a paid GitHub plan, and the published page i
 
 The idea and the shape recognition (`js/ink-shapes.js`, MIT License) come from Sabit Ekin's
 [ml-to-genai](https://github.com/sabit-ekin/ml-to-genai) course site. PDF pages are shown by Mozilla's pdf.js and
-exported with pdf-lib, both in `vendor/` and loaded only when a PDF is opened. See `THIRD-PARTY.md`.
+exported with pdf-lib; equations are set by MathJax. All three are in `vendor/` and loaded only when they are needed. See `THIRD-PARTY.md`.

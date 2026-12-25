@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Slides">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header id="top">
@@ -42,7 +42,7 @@
     <button class="ib" id="bAdd2" aria-label="Add slide" title="Add slide (N)" data-i="add"></button>
     <button class="ib" id="bFull" aria-label="Full screen" title="Full screen (F)" aria-pressed="false" data-i="full"></button>
   </div>
-  <div class="g"><div id="tools"></div><button class="ib" id="bPic" aria-label="Insert a picture" title="Insert a picture (I)" data-i="pic"></button><button class="ib" id="bAero" aria-label="Aerodynamics figures" title="Aerodynamics figures (M)" aria-haspopup="dialog" data-i="aero"></button></div>
+  <div class="g"><div id="tools"></div><button class="ib" id="bPic" aria-label="Insert a picture" title="Insert a picture (I)" data-i="pic"></button><button class="ib" id="bEq" aria-label="Equation in LaTeX" title="Equation in LaTeX (Q)" aria-haspopup="dialog" data-i="eq"></button><button class="ib" id="bAero" aria-label="Aerodynamics figures" title="Aerodynamics figures (M)" aria-haspopup="dialog" data-i="aero"></button></div>
   <div class="g" id="opts">
     <div id="colors" role="group" aria-label="Color"></div>
     <button class="ib wide" id="bStyle" aria-label="Thickness and line" title="Thickness and line" aria-haspopup="true" aria-expanded="false"></button>
@@ -63,6 +63,15 @@
     <div id="aSide"><h3 id="aName"></h3><canvas id="aView" width="1120" height="630" role="img" aria-labelledby="aName" aria-describedby="aNote"></canvas><p id="aNote" role="status"></p><div id="aParams"></div></div>
   </div>
   <div class="row"><button class="tb" value="cancel" formnovalidate>Cancel</button><button class="tb main" id="aAdd" type="button">Add to slide</button></div>
+</form></dialog>
+<dialog id="dEq" aria-labelledby="eTitle"><form method="dialog">
+  <h2 id="eTitle">Equation</h2>
+  <div class="aero">
+    <div id="eList"></div>
+    <div id="eSide"><canvas id="eView" width="1120" height="300" role="img" aria-label="Preview" aria-describedby="eNote"></canvas><p id="eNote" role="status"></p>
+      <label for="eText">LaTeX</label><textarea id="eText" rows="4" maxlength="5000" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea><div id="eKeys" role="group" aria-label="Symbols"></div></div>
+  </div>
+  <div class="row"><button class="tb" value="cancel" formnovalidate>Cancel</button><button class="tb main" id="eAdd" type="button">Add to slide</button></div>
 </form></dialog>
 <dialog id="dFoil" aria-labelledby="fTitle"><form method="dialog">
   <h2 id="fTitle">Load an airfoil</h2>
@@ -97,9 +106,10 @@
 </form></dialog>
 <input type="file" id="picFile" accept="image/*" hidden>
 <input type="file" id="file" accept=".pdf,application/pdf,.json,application/json" hidden>
-<script src="js/ink-shapes.js?v=6"></script>
-<script src="js/aero.js?v=6"></script>
-<script src="js/pdf.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/ink-shapes.js?v=7"></script>
+<script src="js/eq.js?v=7"></script>
+<script src="js/aero.js?v=7"></script>
+<script src="js/pdf.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>
