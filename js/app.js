@@ -8,6 +8,9 @@
      { t: 'eq',    color, size, x, y, a?, tex, em }  an equation in LaTeX, see js/eq.js; em = [width, height] in ems
      { t: 'pic',   src, x, y, w, h, a? }             src = the name of a stored picture
    Items with the same grp are picked, moved and copied together. Closed ink with fill is tinted inside.
+   The items of an aerodynamics figure share a name, fg, and one of them has fig: how the figure was made and where it is, so
+   that its values can still be changed. { id, v: values, held?, o: [x, y], k, a: the place of its origin, its size and its angle,
+   look?: { color, w, sw, dash } where the person changed them; w is for ink and sw for shapes }
    A slide is { id, paper, items }. One from an opened PDF also has pdf: { src, page } and size: [width, height, points per
    unit]; it fits in 1600 x 900 units, so lines look as thick as on an empty slide.
    The board is never changed in place. Each edit makes a new one, so undo only has to keep the old ones. */
@@ -247,32 +250,35 @@
   }
   // These items and all that are grouped with them, as ids.
   const whole = items => { const g = new Set(items.map(i => i.grp).filter(Boolean)); return new Set([...items, ...slide().items.filter(i => g.has(i.grp))].map(i => i.id)); };
-  const moved = (it, dx, dy) => (it.t === 'ink' ? { ...it, pts: it.pts.map(p => [r1(p[0] + dx), r1(p[1] + dy), ...p.slice(2)]) } : it.t === 'shape' ? { ...it, sh: S.shift(it.sh, dx, dy) } : { ...it, x: it.x + dx, y: it.y + dy });
+  const posed = (it, out, fn) => (it.fig ? { ...out, fig: { ...it.fig, ...fn(it.fig) } } : out);
+  const moved = (it, dx, dy) => posed(it, it.t === 'ink' ? { ...it, pts: it.pts.map(p => [r1(p[0] + dx), r1(p[1] + dy), ...p.slice(2)]) } : it.t === 'shape' ? { ...it, sh: S.shift(it.sh, dx, dy) } : { ...it, x: it.x + dx, y: it.y + dy },
+    f => ({ o: [f.o[0] + dx, f.o[1] + dy] }));
   function scaled(it, f, o) {
     const x = v => o[0] + (v - o[0]) * f, y = v => o[1] + (v - o[1]) * f;
-    return it.t === 'ink' ? { ...it, w: it.w * f, pts: it.pts.map(p => [x(p[0]), y(p[1]), ...p.slice(2)]) } : it.t === 'shape' ? { ...it, sh: S.scale(it.sh, f, o) } : it.t === 'pic' ? { ...it, x: x(it.x), y: y(it.y), w: it.w * f, h: it.h * f } : { ...it, x: x(it.x), y: y(it.y), size: it.size * f };
+    return posed(it, it.t === 'ink' ? { ...it, w: it.w * f, pts: it.pts.map(p => [x(p[0]), y(p[1]), ...p.slice(2)]) } : it.t === 'shape' ? { ...it, sh: S.scale(it.sh, f, o) } : it.t === 'pic' ? { ...it, x: x(it.x), y: y(it.y), w: it.w * f, h: it.h * f } : { ...it, x: x(it.x), y: y(it.y), size: it.size * f },
+      q => ({ o: [x(q.o[0]), y(q.o[1])], k: q.k * f, ...(q.look && q.look.w ? { look: { ...q.look, w: q.look.w * f } } : {}) }));
   }
   function turned(it, a, c) {
-    const C = Math.cos(a), N = Math.sin(a), go = p => { const x = p[0] - c[0], y = p[1] - c[1]; return [c[0] + x * C - y * N, c[1] + x * N + y * C]; };
-    if (it.t === 'ink') return { ...it, pts: it.pts.map(p => [...go(p).map(r1), ...p.slice(2)]) };
-    if (it.t === 'shape') return { ...it, sh: S.rotate(it.sh, a, c) };
-    const [x, y] = go([it.x, it.y]); return { ...it, x, y, a: (it.a || 0) + a };
+    const C = Math.cos(a), N = Math.sin(a), go = p => { const x = p[0] - c[0], y = p[1] - c[1]; return [c[0] + x * C - y * N, c[1] + x * N + y * C]; }, pose = f => ({ o: go(f.o), a: f.a + a });
+    if (it.t === 'ink') return posed(it, { ...it, pts: it.pts.map(p => [...go(p).map(r1), ...p.slice(2)]) }, pose);
+    if (it.t === 'shape') return posed(it, { ...it, sh: S.rotate(it.sh, a, c) }, pose);
+    const [x, y] = go([it.x, it.y]); return posed(it, { ...it, x, y, a: (it.a || 0) + a }, pose);
   }
 
   /* ---------- changing the board ---------- */
   function show(next, to = cur) { doc = next; cur = max(0, min(to, doc.slides.length - 1)); refresh(); save(); }
-  function remember(was, at) { undo.push({ doc: was, cur: at }); if (undo.length > 300) undo.shift(); redo = []; }
+  function remember(was, at) { settle(true); undo.push({ doc: was, cur: at }); if (undo.length > 300) undo.shift(); redo = []; }
   function commit(next, to = cur) { remember(doc, cur); show(next, to); }
   const withItems = items => ({ ...doc, slides: doc.slides.map((s, i) => (i === cur ? { ...s, items } : s)) });
   const editItems = items => commit(withItems(items));
   const addItem = it => editItems([...slide().items, { id: uid(), ...it }]);
   const changePicked = fn => withItems(slide().items.map(i => (sel.has(i.id) ? fn(i) : i)));
   function travel(from, to) {
-    endText(); closePop(); tapped = null; if (g) stop(true);
+    settle(); endText(); closePop(); tapped = null; if (g) stop(true);
     const s = from.pop(); if (!s) return;
     to.push({ doc, cur }); sel = new Set(); show(s.doc, s.cur);
   }
-  function go(i) { endText(); tapped = null; if (g) stop(true); if (i < 0 || i >= doc.slides.length) return; cur = i; sel = new Set(); refresh(); savePlace(); }
+  function go(i) { settle(); endText(); tapped = null; if (g) stop(true); if (i < 0 || i >= doc.slides.length) return; cur = i; sel = new Set(); refresh(); savePlace(); }
   function addSlide() { endText(); sel = new Set(); const s = doc.slides.slice(); s.splice(cur + 1, 0, newSlide(slide().paper, slide().size)); commit({ ...doc, slides: s }, cur + 1); }
   function copySlide() { endText(); const s = doc.slides.slice(); s.splice(cur + 1, 0, { ...slide(), id: uid() }); sel = new Set(); commit({ ...doc, slides: s }, cur + 1); }
   function moveSlide(d) { endText(); const s = doc.slides.slice(), j = cur + d; if (j < 0 || j >= s.length) return; [s[cur], s[j]] = [s[j], s[cur]]; commit({ ...doc, slides: s }, j); }
@@ -280,7 +286,7 @@
     endText(); sel = new Set(); const s = doc.slides.filter((_, i) => i !== cur);
     commit({ ...doc, slides: s.length ? s : [newSlide(slide().paper, slide().size)] }); toast('Slide deleted');
   }
-  function regroup(grp) { commit(changePicked(i => { const o = { ...i }; delete o.grp; if (grp) o.grp = grp; return o; })); }
+  function regroup(grp) { commit(changePicked(i => { const o = { ...i }; delete o.grp; if (grp) o.grp = grp; else { delete o.fg; delete o.fig; } return o; })); }
   function trash() {
     endText();
     if (sel.size) { const left = slide().items.filter(i => !sel.has(i.id)); sel = new Set(); editItems(left); }
@@ -380,18 +386,19 @@
     if (k !== 'select') sel = new Set(); hover = null; keep(); refreshBar(); drawLive();
   }
   // A new color, thickness or line also goes to what is selected, highlights and other marks apart.
-  const dress = (k, fn) => { if (sel.size) commit(changePicked(i => (i.t !== 'pic' && !!i.hl === (k === 'hl') ? fn(i) : i))); };
+  // look = the same for a figure that is made anew.
+  const dress = (k, fn, look) => { if (sel.size) commit(changePicked(i => { if (i.t === 'pic' || !!i.hl !== (k === 'hl')) return i; const o = fn(i); return o.fig ? { ...o, fig: { ...o.fig, look: { ...o.fig.look, ...look } } } : o; })); };
   function pickColor(k, c) {
     set[k === 'hl' || k === 'laser' ? k : 'ink'] = c; keep();
-    if (ed) { ed.color = c; placeText(); } else dress(k, i => ({ ...i, color: c }));
+    if (ed) { ed.color = c; placeText(); } else dress(k, i => ({ ...i, color: c }), { color: c });
     refreshBar(); drawLive();
   }
   function pickWidth(k, n) {
     set.w[k] = n; keep(); const w = WIDTHS[k][n];
-    if (ed) { ed.size = w; placeText(); } else dress(k, i => (i.size ? (k === 'text' ? { ...i, size: w } : i) : { ...i, w }));
+    if (ed) { ed.size = w; placeText(); } else dress(k, i => (i.size ? (k === 'text' ? { ...i, size: w } : i) : { ...i, w }), { w, sw: w });
     refreshBar(); drawLive();
   }
-  function pickDash(k, d) { set.dash[k] = d; keep(); dress(k, i => { if (i.size) return i; const o = { ...i }; delete o.dash; delete o.off; if (d) o.dash = d; return o; }); refreshBar(); }
+  function pickDash(k, d) { set.dash[k] = d; keep(); dress(k, i => { if (i.size) return i; const o = { ...i }; delete o.dash; delete o.off; if (d) o.dash = d; return o; }, { dash: d }); refreshBar(); }
 
   // The panel over the toolbar: which shape, how thick, which line, and what the eraser takes away.
   const pop = $('pop');
@@ -442,14 +449,14 @@
     $('paper').value = slide().paper; $('paper').disabled = !!slide().pdf;
     if (document.activeElement !== $('title')) $('title').value = doc.title;
     document.title = `${doc.title} · Slide Writer`;
-    refreshPop(); refreshSel();
+    refreshPop(); refreshSel(); refreshTune();
   }
 
   // Buttons beside what is selected; on an empty spot that was tapped, Paste and Select all.
   let tapped = null;
   function refreshSel() {
     const el = $('selbar'), on = set.tool === 'select' && !g && !ed;
-    const list = !on ? [] : sel.size ? [['Duplicate', duplicate], ['Copy', copy], ['Cut', () => { copy(); trash(); }], ['Delete', trash], ...(sel.size === 1 && picked()[0].t === 'eq' ? [['Edit', () => openEq(picked()[0])]] : []), ...(picked().some(i => i.grp) ? [['Ungroup', () => regroup()]] : sel.size > 1 ? [['Group', () => regroup(uid())]] : [])]
+    const list = !on ? [] : sel.size ? [['Duplicate', duplicate], ['Copy', copy], ['Cut', () => { copy(); trash(); }], ['Delete', trash], ...(sel.size === 1 && picked()[0].t === 'eq' ? [['Edit', () => openEq(picked()[0])]] : []), ...(figPicked() && !(tune && tune.fg === figPicked()) ? [['Change values', () => openTune(figPicked())]] : []), ...(picked().some(i => i.grp) ? [['Ungroup', () => regroup()]] : sel.size > 1 ? [['Group', () => regroup(uid())]] : [])]
       : tapped ? [['Paste', pasteAny], ...(slide().items.length ? [['Select all', selectAll]] : [])] : [];
     el.hidden = !list.length; if (!list.length) return;
     el.replaceChildren(...list.map(([name, fn]) => { const b = make('button', 'tb', '', fn); b.textContent = name; return b; }));
@@ -520,7 +527,7 @@
     if (e.pointerType === 'pen') { sawPen(); if (g && g.touch) stop(true); }
     const rub = e.pointerType === 'pen' && (e.button === 5 || e.button === 2 || !!(e.buttons & 34));   // the eraser end or the side button
     if (g || (e.pointerType === 'mouse' && e.button) || (e.pointerType === 'touch' && !fingers)) return;
-    e.preventDefault(); live.focus({ preventScroll: true });
+    e.preventDefault(); settle(); live.focus({ preventScroll: true });
     closePop(); if (ed) { endText(); if (set.tool === 'text') return; }
     live.setPointerCapture(e.pointerId);
     const p = at(e), tool = rub ? 'eraser' : set.tool;
@@ -566,7 +573,7 @@
     pickTool(set.tool === 'eraser' ? before : 'eraser'); refresh(); toast(TOOLS[set.tool][0].split(':')[0], true);
     return true;
   }
-  live.addEventListener('dblclick', e => { const p = at(e), it = hit(...p, 6 / px); if (set.tool === 'select' && it && it.t === 'text') openText(it); else if (set.tool === 'select' && it && it.t === 'eq') openEq(it); });
+  live.addEventListener('dblclick', e => { const p = at(e), it = hit(...p, 6 / px); if (set.tool === 'select' && it && it.t === 'text' && !figOf(it.fg)) openText(it); else if (set.tool === 'select' && it && it.t === 'eq') openEq(it); else if (set.tool === 'select' && it && figOf(it.fg)) openTune(it.fg); });
 
   function stop(cancel) {
     const x = g; g = null; clearTimeout(x.timer);
@@ -669,9 +676,12 @@
         return left.map(([a, off]) => {
           const o = { id: uid(), t: 'ink', color: it.color, w: it.w, pts: a };
           for (const k of ['hl', 'pencil', 'poly', 'dash']) if (it[k]) o[k] = it[k];
-          if (it.grp) o.grp = it.grp; if (it.sh) o.poly = true; if (o.dash) o.off = r1(off);
+          if (it.grp) o.grp = it.grp; if (it.fg) o.fg = it.fg; if (it.sh) o.poly = true; if (o.dash) o.off = r1(off);
           return o;
         });
+      });
+      slide().items.forEach(a => {     // what is left of a figure keeps how it was made
+        if (!a.fig || items.includes(a)) return; const i = items.findIndex(x => x.fg === a.fg); if (i >= 0) items[i] = { ...items[i], fig: a.fig };
       });
       if (changed) { doc = withItems(items); drawBase(); }
     };
@@ -874,7 +884,7 @@
   let clip = null, leftAt = 0;         // clip = { items, slide, n, t }; leftAt = when the window was last left: the system clipboard may be newer
   window.addEventListener('blur', () => { leftAt = Date.now(); });
   function copy() { if (sel.size) clip = { items: picked(), slide: slide().id, n: 0, t: Date.now() }; }
-  function place(items, dx, dy) { const names = {}, add = items.map(i => { const o = { ...moved(i, dx, dy), id: uid() }; if (o.grp) o.grp = names[o.grp] = names[o.grp] || uid(); return o; }); endText(); if (set.tool !== 'select') pickTool('select'); tapped = null; sel = new Set(add.map(i => i.id)); editItems([...slide().items, ...add]); }
+  function place(items, dx, dy) { const names = {}, add = items.map(i => { const o = { ...moved(i, dx, dy), id: uid() }; for (const k of ['grp', 'fg']) if (o[k]) o[k] = names[k + o[k]] = names[k + o[k]] || uid(); return o; }); endText(); if (set.tool !== 'select') pickTool('select'); tapped = null; sel = new Set(add.map(i => i.id)); editItems([...slide().items, ...add]); }
   const duplicate = () => { if (sel.size) place(picked(), 24, 24); };
   function pasteClip(at) {
     if (clip.slide === slide().id || clip.n) clip.n++;
@@ -949,14 +959,92 @@
   /* ---------- aerodynamics figures (js/aero.js) ---------- */
   const values = {};                   // what was typed for each figure
   let figure = 'airfoil', made = null;
-  function figureItems(id, v) {        // a figure as grouped items in the middle of the slide
-    const { marks, note } = window.Aero.build(id, v, textWidth), grp = uid();
-    let items = marks.map(m => ({ id: uid(), grp, color: m.c, ...(m.dash ? { dash: m.dash } : {}), ...(m.pts ? { t: 'ink', poly: true, w: m.w, pts: m.pts, ...(m.fill ? { fill: true } : {}) }
-      : m.arrow ? { t: 'shape', w: m.w, fill: false, sh: { k: 'arrow', a: m.arrow[0], b: m.arrow[1], h: min(0.4 * hypot(m.arrow[1][0] - m.arrow[0][0], m.arrow[1][1] - m.arrow[0][1]), 9 + 2.6 * m.w) } }
-        : { t: 'text', x: m.x, y: m.y, size: m.size, text: m.text }) }));
+  const marksOn = marks => marks.map(m => ({ id: uid(), color: m.c, ...(m.dash ? { dash: m.dash } : {}), ...(m.pts ? { t: 'ink', poly: true, w: m.w, pts: m.pts, ...(m.fill ? { fill: true } : {}) }
+    : m.arrow ? { t: 'shape', w: m.w, fill: false, sh: { k: 'arrow', a: m.arrow[0], b: m.arrow[1], h: min(0.4 * hypot(m.arrow[1][0] - m.arrow[0][0], m.arrow[1][1] - m.arrow[0][1]), 9 + 2.6 * m.w) } }
+      : { t: 'text', x: m.x, y: m.y, size: m.size, text: m.text }) }));
+  function figureItems(id, values) {   // a figure as grouped items in the middle of the slide
+    const { marks, note, v } = window.Aero.build(id, values, textWidth), grp = uid(), fg = uid();
+    let items = marksOn(marks).map(i => ({ ...i, grp, fg })); if (Object.keys(v).length) items[0].fig = { id, v, o: [0, 0], k: 1, a: 0 };
     const b = boxOf(items), f = min(1, 0.9 * W / (b[2] - b[0]), 0.89 * H / (b[3] - b[1]));
     if (f < 1) items = items.map(i => scaled(i, f, [0, 0]));
     const c = boxOf(items); return { note, items: items.map(i => moved(i, (W - c[0] - c[2]) / 2, (H - c[1] - c[3]) / 2)) };
+  }
+
+  /* Changing the values of a figure on the slide. The figure is made anew from its values and put where it was, so its origin,
+     size and angle stay. One move of a slider is one step for undo. */
+  let tune = null;                     // { fg, id, within, sync, next?, was?, at?, timer?, note }
+  const figOf = fg => (fg ? slide().items.find(i => i.fig && i.fg === fg) : undefined);
+  function figPicked() { const f = new Set(picked().map(i => i.fg).filter(Boolean)), [fg] = f; return f.size === 1 && figOf(fg) ? fg : null; }
+  function remade(it, v) {             // { items, note, bad }: the figure of the item it, with the values v
+    const f = it.fig; let marks, note, bad = false, fig;
+    try { const b = window.Aero.build(f.id, v, textWidth, f.held || []); marks = b.marks; note = b.note; fig = { ...f, v: b.v, ...(b.held.length ? { held: b.held } : {}) }; }
+    catch (e) { if (!e.theory) throw e; note = e.message; bad = true; marks = window.Aero.refuse(f.id, v, note, textWidth); fig = { ...f, v }; }
+    const k = f.look || {}, put = i => {
+      let o = scaled(i, f.k, [0, 0]); if (f.a) o = turned(o, f.a, [0, 0]); o = { ...moved(o, ...f.o), fg: it.fg, ...(it.grp ? { grp: it.grp } : {}) };
+      if (k.color && !bad) o.color = k.color; if (o.t === 'ink' && k.w) o.w = k.w; if (o.t === 'shape' && k.sw) o.w = k.sw;
+      if (k.dash != null && o.t !== 'text' && !bad) { delete o.dash; if (k.dash) o.dash = k.dash; } return o;
+    };
+    let items = marksOn(marks).map(put);
+    if (tune && tune.within) {         // a figure that was on the slide stays on it, if need be smaller; its own place is kept for the next value
+      const b = boxOf(items), z = min(1, (W - 8) / (b[2] - b[0]), (H - 8) / (b[3] - b[1])); if (z < 1) items = items.map(i => scaled(i, z, f.o));
+      const c = boxOf(items), dx = max(0, 4 - c[0]) + min(0, W - 4 - c[2]), dy = max(0, 4 - c[1]) + min(0, H - 4 - c[3]); if (dx || dy) items = items.map(i => moved(i, dx, dy));
+    }
+    items[0] = { ...items[0], fig }; return { items, note, bad };
+  }
+  function tuneTo(name, x) {
+    if (!tune || g) return; const it = figOf(tune.fg); if (!it) return;
+    if (!tune.next) requestAnimationFrame(() => retune());
+    tune.next = { ...(tune.next || it.fig.v), [name]: x };
+  }
+  function retune() {
+    if (!tune || !tune.next) return; const v = tune.next, it = figOf(tune.fg); tune.next = null; if (!it) return;
+    let m; try { m = remade(it, v); } catch (e) { say(e.message + ' The figure is unchanged.', true); return; }
+    if (!tune.was) { tune.was = doc; tune.at = cur; }
+    const old = slide().items, first = old.findIndex(i => i.fg === tune.fg), had = old.some(i => i.fg === tune.fg && sel.has(i.id)), rest = old.filter(i => i.fg !== tune.fg);
+    doc = withItems([...rest.slice(0, first), ...m.items, ...rest.slice(first)]); if (had) m.items.forEach(i => sel.add(i.id));
+    $('selbar').hidden = true; drawBase(); drawLive(); say(m.note, m.bad);
+    clearTimeout(tune.timer); tune.timer = setTimeout(settle, 900);
+  }
+  function settle(drop) {              // the end of a change: one step for undo. drop = without a value that is still to be drawn
+    if (!tune) return; if (drop === true) tune.next = null; else retune();
+    clearTimeout(tune.timer); const { was, at } = tune; if (!was) return;
+    tune.was = null; undo.push({ doc: was, cur: at }); if (undo.length > 300) undo.shift(); redo = []; refresh(); save();
+  }
+  function say(t, bad) { const n = $('tNote'); n.textContent = t; n.classList.toggle('err', !!bad); }
+  function openTune(fg) {
+    const it = figOf(fg); if (!it) return; settle(); endText(); closePop(); const t = window.Aero.list.find(x => x.id === it.fig.id), b = boxOf(slide().items.filter(i => i.fg === fg)), sync = [];
+    tune = { fg, id: slide().id, sync, within: b[0] > -4 && b[1] > -4 && b[2] < W + 4 && b[3] < H + 4 }; $('tName').textContent = t.name;
+    $('tParams').replaceChildren(...t.params.map(p => {
+      const box = make('div', 'tp'), name = make('span'), now = () => figOf(fg).fig.v[p.name]; name.textContent = p.label;
+      const add = (tag, type) => { const el = document.createElement(tag); if (type) el.type = type; el.setAttribute('aria-label', p.label); return el; };
+      if (p.of || p.name === 'code') {
+        const top = make('div', 'tt'); box.append(top); top.append(name);
+        const el = add('select'), text = p.name === 'code' ? add('input', 'text') : null, options = p.of ? p.of.map(o => [o, o]) : [['', 'NACA'], ...known.map(k => [k, k.slice(1)])];
+        options.forEach(([k, l]) => { const o = document.createElement('option'); o.value = k; o.textContent = l; el.append(o); });
+        if (text) { text.inputMode = 'numeric'; text.maxLength = 5; text.size = 6; text.autocomplete = 'off'; text.setAttribute('aria-label', 'NACA number'); text.onchange = () => { tuneTo(p.name, text.value); settle(); }; }
+        el.onchange = () => { tuneTo(p.name, el.value || p.v); settle(); }; if (!text || known.length) box.append(el); if (text) box.append(text);
+        sync.push(() => { const x = now(); if (!text) { el.value = x; return; } el.value = x[0] === '@' ? x : ''; text.hidden = x[0] === '@'; if (!text.hidden) text.value = x; });
+      } else if (typeof p.v === 'boolean') {
+        const l = document.createElement('label'), el = add('input', 'checkbox'); l.append(el, name); box.append(l); el.onchange = () => { tuneTo(p.name, el.checked); settle(); }; sync.push(() => { el.checked = now(); });
+      } else if (p.text) {
+        const el = add('input', 'text'); box.append(name, el); el.onchange = () => { tuneTo(p.name, el.value); settle(); }; sync.push(() => { el.value = now(); });
+      } else {
+        const [lo, hi, st] = p.slide || [p.lo, p.hi, p.step], el = add('input', 'number'), bar = add('input', 'range'), top = make('div', 'tt'), row = make('div', 'tt'); el.min = p.lo; el.max = p.hi; el.step = 'any'; bar.min = lo; bar.max = hi; bar.step = st;
+        const step = d => { const x = max(p.lo, min(p.hi, +(+now() + d * st).toFixed(4))); tuneTo(p.name, x); settle(); }, less = make('button', 'tb', 'Less ' + p.label, () => step(-1)), more = make('button', 'tb', 'More ' + p.label, () => step(1));
+        less.textContent = '−'; more.textContent = '+'; top.append(name, el); row.append(less, bar, more); box.append(top, row);
+        bar.oninput = () => { el.value = bar.value; tuneTo(p.name, +bar.value); }; bar.onchange = () => settle(); el.onchange = () => { tuneTo(p.name, el.value === '' ? NaN : +el.value); settle(); };
+        sync.push(() => { el.value = bar.value = now(); });
+      }
+      return box;
+    }));
+    $('tune').hidden = false; sel = new Set(); refresh();     // the frame around the figure would be in the way
+  }
+  function closeTune() { settle(); tune = null; $('tune').hidden = true; refreshSel(); }
+  // After any change of the board: the panel shows the values of its figure, and closes when that is gone.
+  function refreshTune() {
+    if (!tune || tune.was || g) return; const it = slide().id === tune.id && figOf(tune.fg); if (!it) { clearTimeout(tune.timer); tune = null; $('tune').hidden = true; return; }
+    if (tune.shown === it.fig.v) return; tune.shown = it.fig.v; tune.sync.forEach(f => f());
+    try { const b = window.Aero.build(it.fig.id, it.fig.v, textWidth, it.fig.held); say(b.note); } catch (e) { say(e.message, true); }
   }
   function picture(cv, items) { const b = boxOf(items), c = start(cv, true), k = min(1.6, 1504 / (b[2] - b[0]), 828 / (b[3] - b[1])); c.translate(800, 450); c.scale(k, k); c.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); paint(c, items.flatMap(itemOps)); }
   function preview() {
@@ -1081,14 +1169,14 @@
     get() { try { return JSON.parse(localStorage.getItem('slide-writer-aside')); } catch (e) { return null; } },
     clear() { try { localStorage.removeItem('slide-writer-aside'); } catch (e) { /* no storage */ } }
   };
-  const flush = () => { if (ed) endText(); if (canSave && (saveT || saving)) aside.put(); if (saveT) saveNow(); };
+  const flush = () => { settle(); if (ed) endText(); if (canSave && (saveT || saving)) aside.put(); if (saveT) saveNow(); };
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 
   /* ---------- several boards ---------- */
   const isEmpty = d => d.slides.every(s => !s.items.length && !s.pdf);
   async function leave() {             // makes sure that the open board is written; false when it cannot be
-    endText(); closePop(); if (g) stop(true);
+    settle(); endText(); closePop(); if (g) stop(true);
     while (saveT) if (!(await saveNow())) { toast('This board could not be saved, so it stays open. Use Save copy, then make room by deleting a board.', true); return false; }
     return true;
   }
@@ -1134,7 +1222,7 @@
     }));
     $('bNone').hidden = l.length > 0;
   }
-  async function openBoards() { endText(); closePop(); asking = null; $('bErr').textContent = ''; if (saveT) await saveNow(); await showBoards(); if (!$('dBoards').open) $('dBoards').showModal(); }
+  async function openBoards() { settle(); endText(); closePop(); asking = null; $('bErr').textContent = ''; if (saveT) await saveNow(); await showBoards(); if (!$('dBoards').open) $('dBoards').showModal(); }
 
   // A board read from a file: keep only what the app understands.
   function clean(v) {
@@ -1147,6 +1235,12 @@
       if (s.k === 'rect' || s.k === 'ellipse') return { k: s.k, c: pt(s.c), r: [pos(s.r[0]), pos(s.r[1])], t: num(s.t || 0) };
       throw new Error('bad shape');
     };
+    const figure = f => {              // null for a figure that this version does not have
+      const t = window.Aero.list.find(x => x.id === f.id), v = {}, k = f.look || {}; if (!t || !f.v) return null;
+      t.params.forEach(p => { const x = f.v[p.name]; v[p.name] = typeof x !== typeof p.v ? p.v : typeof x === 'string' ? x.slice(0, 60) : typeof x === 'number' ? max(p.lo, min(p.hi, num(x))) : x; });
+      return { id: t.id, v, ...(Array.isArray(f.held) ? { held: f.held.slice(0, 4).map(x => (x == null ? null : num(x))) } : {}), o: pt(f.o), k: max(0.001, num(f.k)), a: num(f.a),
+        ...(f.look ? { look: { ...(k.color ? { color: color(k.color) } : {}), ...(k.w ? { w: pos(k.w) } : {}), ...(k.sw ? { sw: pos(k.sw) } : {}), ...(['', 'dash', 'dot'].includes(k.dash) ? { dash: k.dash } : {}) } } : {}) };
+    };
     const item = i => {
       const o = { id: uid(), t: i.t, color: color(i.color) };
       if (i.t === 'ink') { Object.assign(o, { w: pos(i.w), pts: i.pts.map(q => (q.length > 2 ? [...pt(q), ...q.slice(2, 4).map(num)] : pt(q))) }); for (const k of ['hl', 'pencil', 'poly']) if (i[k]) o[k] = true; if (i.off) o.off = num(i.off); if (i.poly && i.fill) o.fill = true; if (!o.pts.length) throw new Error('empty stroke'); }
@@ -1156,6 +1250,8 @@
       else if (i.t === 'pic') { delete o.color; Object.assign(o, { src: String(i.src), x: num(i.x), y: num(i.y), w: pos(i.w), h: pos(i.h), ...(i.a ? { a: num(i.a) } : {}) }); }
       else throw new Error('unknown item');
       if (i.grp) o.grp = String(i.grp).slice(0, 20);
+      if (i.fg) o.fg = String(i.fg).slice(0, 20);
+      if (o.fg && i.fig) { const f = figure(i.fig); if (f) o.fig = f; }
       if (o.w && ['dash', 'dot'].includes(i.dash)) o.dash = i.dash;
       return o;
     };
@@ -1250,7 +1346,7 @@
   $('bTrash').onclick = trash;
   $('toast').lastChild.onclick = () => { $('toast').hidden = true; onToast ? onToast() : travel(undo, redo); };
   $('bStyle').onclick = togglePop;
-  $('bAero').onclick = openAero; $('aAdd').onclick = addFigure; $('fUse').onclick = useFoil; $('fPick').onclick = () => $('fFile').click(); $('fFile').onchange = e => { readFoil(e.target.files[0]); e.target.value = ''; };
+  $('tDone').onclick = closeTune; $('bAero').onclick = openAero; $('aAdd').onclick = addFigure; $('fUse').onclick = useFoil; $('fPick').onclick = () => $('fFile').click(); $('fFile').onchange = e => { readFoil(e.target.files[0]); e.target.value = ''; };
   $('bEq').onclick = () => openEq(); $('eAdd').onclick = addEq; $('eText').oninput = previewEq;
   $('bPic').onclick = () => $('picFile').click();
   $('picFile').onchange = () => { const f = $('picFile').files[0]; $('picFile').value = ''; if (f) insertPic(f); };
@@ -1271,7 +1367,7 @@
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) full(false); });
 
   document.addEventListener('keydown', e => {
-    if (document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (document.querySelector('dialog[open]') || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !(e.target.type === 'range' && !/^(Arrow|Page|Home|End)/.test(e.key)))) return;
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey, done = () => e.preventDefault();
     if (mod) {
       if (k === 'z') { done(); e.shiftKey ? travel(redo, undo) : travel(undo, redo); }
@@ -1288,7 +1384,7 @@
     else if (k === 'pagedown' || k === 'arrowright' || k === 'arrowdown') { done(); go(cur + 1); }
     else if (k === 'pageup' || k === 'arrowleft' || k === 'arrowup') { done(); go(cur - 1); }
     else if ((k === 'delete' || k === 'backspace') && sel.size) { done(); trash(); }
-    else if (k === 'escape') { if (!pop.hidden) closePop(); else if (tapped) { tapped = null; refreshSel(); } else if (sel.size) { sel = new Set(); refresh(); } else if (document.body.classList.contains('full')) full(false); }
+    else if (k === 'escape') { if (!pop.hidden) closePop(); else if (tapped) { tapped = null; refreshSel(); } else if (sel.size) { sel = new Set(); refresh(); } else if (tune) closeTune(); else if (document.body.classList.contains('full')) full(false); }
     else if (k === 'n') addSlide();
     else if (k === 'f') full(!document.body.classList.contains('full'));
     else if (KEYS[k]) { done(); pickTool('shape'); pickKind(KEYS[k]); }

@@ -3,13 +3,14 @@
      { pts, c, w, dash, fill }    a line through points      { arrow: [from, to], c, w }      { x, y, text, size, c }
    Airfoils: NACA 4- and 5-digit series and loaded coordinates, with a closed trailing edge; pressures from a linear-vortex panel method (Kuethe and Chow),
    inviscid and incompressible. Supersonic figures: exact oblique-shock and Prandtl-Meyer relations for a calorically perfect
-   gas with gamma = 1.4. A figure that has no solution throws an Error with a message for the reader. */
+   gas with gamma = 1.4. A figure that has no solution throws an Error with a message for the reader; one with theory = true
+   is about values outside the range of the theory, not about a wrong entry, and refuse() makes a figure that says so. */
 (function (root) {
   'use strict';
   const { sin, cos, tan, asin, atan, atan2, sqrt, abs, PI, log, hypot, min, max } = Math;
   const G = 1.4, rad = d => d * PI / 180, deg = r => r * 180 / PI;
   const K = '#1b1b1f', BLUE = '#1f55b5', RED = '#c8202c', GREEN = '#1c7a3a', ORANGE = '#d2600a', GRAY = '#7a7f87';
-  const no = m => { throw new Error(m); };
+  const no = m => { throw new Error(m); }, beyond = m => { throw Object.assign(new Error(m), { theory: true }); };
   const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   const fx = (v, d) => (abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d).replace('-', '−');
   function solve(f, a, b) {            // the root between a and b, by bisection
@@ -27,7 +28,8 @@
   const turn = (M, b) => atan(2 / tan(b) * (M * M * sin(b) ** 2 - 1) / (M * M * (G + cos(2 * b)) + 2));   // theta-beta-M
   const mu = M => asin(1 / M);
   function betaMax(M) { const m2 = M * M; return asin(sqrt(((G + 1) / 4 * m2 - 1 + sqrt((G + 1) * (1 + (G - 1) / 2 * m2 + (G + 1) / 16 * m2 * m2))) / (G * m2))); }
-  function shock(M, th) {              // the weak oblique shock: { b, M, p }, p = p2/p1; null when it is detached
+  function shock(M, th) {              // the weak oblique shock: { b, M, p }, p = p2/p1; null when it is detached or the flow is subsonic
+    if (M <= 1) return null;
     if (th < 1e-9) return { b: mu(M), M, p: 1 };
     const bm = betaMax(M); if (th > turn(M, bm)) return null;
     const b = solve(x => turn(M, x) - th, mu(M), bm), Mn = M * sin(b);
@@ -39,20 +41,21 @@
     const M2 = solve(x => nu(x) - v, 1, 400); return { M: M2, p: p0(M) / p0(M2) };
   }
   const wave = (M, th) => (th >= 0 ? shock(M, th) : fan(M, -th));     // th > 0 turns the flow into itself
-  const needShock = (M, th) => shock(M, th) || no(`The shock is detached: at M = ${fx(M, 2)} the largest turn is ${fx(deg(turn(M, betaMax(M))), 1)}°.`);
-  const needFan = (M, th) => fan(M, th) || no('The flow cannot expand through such a large angle.');
+  const needShock = (M, th) => shock(M, th) || beyond(`The shock is detached: at M = ${fx(M, 2)} the largest turn is ${fx(deg(turn(M, betaMax(M))), 1)}°.`);
+  const needFan = (M, th) => fan(M, th) || beyond('The flow cannot expand through such a large angle.');
 
   /* Shock-expansion theory for a diamond (half angle e; e = 0 is a flat plate) at angle of attack a. */
   function diamond(M, a, e) {
-    const one = (th, name) => { const w = wave(M, th) || (th > 0 ? no(`The shock on the ${name} side is detached. Raise the Mach number or lower the angles.`) : no('The expansion is too strong.')); return w; };
+    const one = (th, name) => { const w = wave(M, th) || (th > 0 ? beyond(`The shock on the ${name} side is detached. Raise the Mach number or lower the angles.`) : beyond('The expansion is too strong.')); return w; };
     const f1 = one(e - a, 'upper'), f3 = one(e + a, 'lower');
-    if (min(f1.M, f3.M) <= 1.0001) no('The flow behind the shock is subsonic, so shock-expansion theory does not apply.');
+    if (min(f1.M, f3.M) <= 1.0001) beyond('The flow behind the shock is subsonic, so shock-expansion theory does not apply.');
     const e2 = needFan(f1.M, 2 * e), e4 = needFan(f3.M, 2 * e);
     const f2 = { M: e2.M, p: f1.p * e2.p }, f4 = { M: e4.M, p: f3.p * e4.p };
     // Behind the trailing edge both sides have one direction, d (up is positive), and one pressure.
     const up = -a - e, lo = -a + e;    // directions of the rear faces
     const pu = d => { const w = wave(f2.M, d - up); return w ? f2.p * w.p : Infinity; }, pl = d => { const w = wave(f4.M, lo - d); return w ? f4.p * w.p : Infinity; };
     const d = solve(x => { const u = pu(x), l = pl(x); return u === Infinity ? 1 : l === Infinity ? -1 : u - l; }, -0.8, 0.8);
+    if (!(abs(pu(d) - pl(d)) < 1e-6 * (pu(d) + pl(d)))) beyond('The shock at the trailing edge is detached. Raise the Mach number or lower the angles.');
     const t = tan(e), q = G / 2 * M * M;
     const cn = ((f3.p - f1.p) + (f4.p - f2.p)) / 2 / q, ca = (f1.p + f3.p - f2.p - f4.p) * t / 2 / q;
     return { f: [f1, f2, f3, f4], d, up, lo, cp: [f1, f2, f3, f4].map(v => (v.p - 1) / q), cl: cn * cos(a) - ca * sin(a), cd: cn * sin(a) + ca * cos(a) };
@@ -135,7 +138,7 @@
   }
   function load(name, text) {          // returns the value to use as the airfoil: '@' and the name
     const g = parse(text), n = (name || g.name || 'My airfoil').trim().slice(0, 40), code = '@' + n, f = foilFrom(n, g.pts);
-    Object.keys(cache).forEach(k => delete cache[k]); panels.check(f); loaded[code] = f; return code;
+    [cache, bases].forEach(o => Object.keys(o).forEach(k => delete o[k])); panels.check(f); loaded[code] = f; return code;
   }
   const foil = code => (code[0] === '@' ? loaded[code] || no('This airfoil is not loaded on this device.') : naca(code));
   function zeroLift(n) {               // thin airfoil theory: alpha at zero lift, (2/pi) times the integral of tan(theta/2) dz
@@ -143,11 +146,13 @@
     for (let i = 0; i < N; i++) { const y = n.yc((1 - cos(PI * (i + 1) / N)) / 2); s += tan(PI * (i + 0.5) / N / 2) * (y - z); z = y; }
     return 2 / PI * s;
   }
-  const cache = {};
-  function panels(code, alpha, given) {   // alpha in radians
-    const key = code + '|' + alpha; if (!given && cache[key]) return cache[key];
-    const N = 140, P = (given || foil(code)).outline(N), X = P.map(q => q[0]), Y = P.map(q => q[1]), mid = [];
-    for (let j = 0; j < N; j++) { const dx = X[j + 1] - X[j], dy = Y[j + 1] - Y[j]; mid.push({ x: (X[j] + X[j + 1]) / 2, y: (Y[j] + Y[j + 1]) / 2, s: hypot(dx, dy), th: atan2(dy, dx) }); }
+  /* The panel strengths are linear in the free stream, so an airfoil is solved once, for a stream along x and one along y.
+     Any angle of attack is then a sum of the two, which is quick enough to follow a slider. */
+  const cache = {}, bases = {};
+  const few = (o, n) => { const k = Object.keys(o); if (k.length > n) delete o[k[0]]; };
+  function basis(airfoil) {
+    const N = 140, P = airfoil.outline(N), X = P.map(q => q[0]), Y = P.map(q => q[1]), mid = [];
+    for (let j = 0; j < N; j++) { const dx = X[j + 1] - X[j], dy = Y[j + 1] - Y[j], th = atan2(dy, dx); mid.push({ x: (X[j] + X[j + 1]) / 2, y: (Y[j] + Y[j + 1]) / 2, s: hypot(dx, dy), th, c: cos(th), n: sin(th), c2: cos(2 * th), n2: sin(2 * th) }); }
     // influence of panel j on a point (x, y), on the direction th: [n1, n2, t1, t2] for the strengths at its two ends
     const act = (x, y, th, j) => {
       const { s: S, th: tj } = mid[j], dx = x - X[j], dy = y - Y[j];
@@ -156,33 +161,54 @@
       const n2 = D + 0.5 * Q * F / S - (A * C + D * E) * g / S, t2 = C + 0.5 * P1 * F / S + (A * D - C * E) * g / S;
       return [0.5 * D * F + C * g - n2, n2, 0.5 * C * F - D * g - t2, t2];
     };
-    const M = range(N + 1, () => new Float64Array(N + 2)), T = range(N, () => new Float64Array(N + 1));
+    const M = range(N + 1, () => new Float64Array(N + 3)), T = range(N, () => new Float64Array(N + 1));
     for (let i = 0; i < N; i++) {
       for (let j = 0; j < N; j++) { const v = i === j ? [-1, 1, PI / 2, PI / 2] : act(mid[i].x, mid[i].y, mid[i].th, j); M[i][j] += v[0]; M[i][j + 1] += v[1]; T[i][j] += v[2]; T[i][j + 1] += v[3]; }
-      M[i][N + 1] = sin(mid[i].th - alpha);
+      M[i][N + 1] = mid[i].n; M[i][N + 2] = -mid[i].c;
     }
     M[N][0] = M[N][N] = 1;             // Kutta condition
     for (let c = 0; c <= N; c++) {     // Gauss elimination with pivoting
       let b = c; for (let r = c + 1; r <= N; r++) if (abs(M[r][c]) > abs(M[b][c])) b = r;
       [M[c], M[b]] = [M[b], M[c]];
-      for (let r = c + 1; r <= N; r++) { const f = M[r][c] / M[c][c]; if (f) for (let k = c; k <= N + 1; k++) M[r][k] -= f * M[c][k]; }
+      for (let r = c + 1; r <= N; r++) { const f = M[r][c] / M[c][c]; if (f) for (let k = c; k <= N + 2; k++) M[r][k] -= f * M[c][k]; }
     }
-    const g = new Float64Array(N + 1);
-    for (let r = N; r >= 0; r--) { let s = M[r][N + 1]; for (let k = r + 1; k <= N; k++) s -= M[r][k] * g[k]; g[r] = s / M[r][r]; }
-    const pts = mid.map((m, i) => { let V = cos(m.th - alpha); for (let j = 0; j <= N; j++) V += T[i][j] * g[j]; return { x: m.x, y: m.y, th: m.th, s: m.s, cp: 1 - V * V, up: i >= N / 2 }; });
+    const G = [1, 2].map(m => {        // the strengths for each stream
+      const g = new Float64Array(N + 1);
+      for (let r = N; r >= 0; r--) { let s = M[r][N + m]; for (let k = r + 1; k <= N; k++) s -= M[r][k] * g[k]; g[r] = s / M[r][r]; }
+      return g;
+    });
+    const V = G.map((g, m) => mid.map((q, i) => { let v = m ? q.n : q.c; for (let j = 0; j <= N; j++) v += T[i][j] * g[j]; return v; }));   // along each panel
+    return { N, P, X, Y, mid, G, V };
+  }
+  function panels(code, alpha, given) {   // alpha in radians
+    const key = code + '|' + alpha; if (!given && cache[key]) return cache[key];
+    let b = !given && bases[code]; if (!b) { b = basis(given || foil(code)); if (!given) { bases[code] = b; few(bases, 12); } }
+    const { N, X, Y, mid, G, V } = b, ca = cos(alpha), sa = sin(alpha), g = G[0].map((q, j) => q * ca + G[1][j] * sa);
+    const pts = mid.map((m, i) => { const v = V[0][i] * ca + V[1][i] * sa; return { x: m.x, y: m.y, th: m.th, s: m.s, cp: 1 - v * v, up: i >= N / 2 }; });
     let cx = 0, cy = 0; pts.forEach(q => { cx += q.cp * q.s * sin(q.th); cy -= q.cp * q.s * cos(q.th); });
     let gam = 0; mid.forEach((m, j) => { gam += (g[j] + g[j + 1]) / 2 * m.s; });
-    const at = (x, y) => { let u = cos(alpha), v = sin(alpha); for (let j = 0; j < N; j++) { const a = act(x, y, 0, j), b = act(x, y, PI / 2, j); u += a[2] * g[j] + a[3] * g[j + 1]; v += b[2] * g[j] + b[3] * g[j + 1]; } return [u, v]; };
-    const out = { pts, at, outline: P, cl: cy * cos(alpha) - cx * sin(alpha), clGamma: 4 * PI * gam }; if (given) return out;
-    const keys = Object.keys(cache); if (keys.length > 20) delete cache[keys[0]];
-    return (cache[key] = out);
+    const at = (x, y) => {             // the velocity at a point: act() for th = 0 and th = 90 degrees, tangential parts only
+      let u = ca, v = sa;
+      for (let j = 0; j < N; j++) {
+        const { s: S, c, n, c2, n2 } = mid[j], dx = x - X[j], dy = y - Y[j], A = -dx * c - dy * n, B = dx * dx + dy * dy, E = dx * n - dy * c;
+        const F = log(1 + S * (S + 2 * A) / B) / 2, h = atan2(E * S, B + A * S), p = dx * c2 + dy * n2, q = dy * c2 - dx * n2;
+        const u2 = -n + (q * F + (A * c + n * E) * h) / S, v2 = c + (p * F + (A * n - c * E) * h) / S;
+        u += (-n * F - c * h - u2) * g[j] + u2 * g[j + 1]; v += (c * F - n * h - v2) * g[j] + v2 * g[j + 1];
+      }
+      return [u, v];
+    };
+    const out = { pts, at, outline: b.P, cl: cy * ca - cx * sa, clGamma: 4 * PI * gam }; if (given) return out;
+    cache[key] = out; few(cache, 20); return out;
   }
   panels.check = f => { const s = panels('', 0.05, f), d = abs(s.cl - s.clGamma); if (!(d < 0.05) || s.pts.some(q => !(abs(q.cp) < 60))) no('The pressure on this airfoil cannot be computed. Check for stray or uneven points.'); };   // lift from the pressures and from the circulation must agree
 
   /* ---------- drawing ---------- */
   let measure = (t, size) => t.length * size * 0.55;
   class Fig {
-    constructor() { this.m = []; }
+    constructor(held) { this.m = []; this.held = held; this.next = held ? held.slice() : []; }
+    // The end of an axis. While values are changed on a slide the axis must not follow every step, or the curve would seem to
+    // stand still: it then changes only when the curve no longer fits or has become small. held[i] is how far axis i reached before.
+    reach(i, x) { if (!this.held) return x; const h = this.held[i]; return (this.next[i] = h != null && h >= x - 1e-9 && x > h / 3 ? h : level(x)); }
     line(pts, o) { if (pts.length > 1) this.m.push({ pts: pts.map(q => [q[0], q[1]]), c: K, w: 4.5, ...o }); return this; }
     arrow(a, b, o) { if (hypot(b[0] - a[0], b[1] - a[1]) > 3) this.m.push({ arrow: [a, b], c: K, w: 4.5, ...o }); return this; }
     double(a, b, o) { const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; return this.arrow(c, a, o).arrow(c, b, o); }
@@ -215,6 +241,7 @@
       return P;
     }
   }
+  const level = x => { const k = 10 ** Math.floor(Math.log10(x)); return +(k * [1, 1.5, 2, 3, 4, 6, 8, 10].find(m => m * k >= x - 1e-9)).toPrecision(3); };
   const nice = x => { const k = 10 ** Math.floor(Math.log10(x)), m = x / k; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * k; };
   const ticks = (a, b, st) => range(Math.floor((b - a) / st + 1e-6) + 1, i => +(a + i * st).toFixed(6));
   const cut = (p, step) => p.filter((q, i) => i % step === 0 || i === p.length - 1);
@@ -236,8 +263,8 @@
     for (let i = 1; i <= 800; i++) { const a = D(s), b = D(go(s, a, h / 2)), c = D(go(s, b, h / 2)), d = D(go(s, c, h)), o = s[1]; s = s.map((x, j) => x + h / 6 * (a[j] + 2 * b[j] + 2 * c[j] + d[j])); u.push([i * h, s[1]]); if (!edge && s[1] >= 0.99) edge = i * h; d1 += h * (2 - o - s[1]) / 2; d2 += h * (o * (1 - o) + s[1] * (1 - s[1])) / 2; }
     return (flat = { u, h, edge, d1, d2 });
   }
-  const num = (name, label, v, lo, hi, step) => ({ name, label, v, lo, hi, step });
-  const CODE = { name: 'code', label: 'Airfoil', v: '2412', text: true }, ALPHA = (v, lo = -12, hi = 16) => num('a', 'α, degrees', v, lo, hi, 1), MACH = (v, lo = 1.05) => num('M', 'Mach number', v, lo, 20, 0.1);
+  const num = (name, label, v, lo, hi, step, slide) => ({ name, label, v, lo, hi, step, slide });   // slide = [from, to, step] of its slider, where that differs
+  const CODE = { name: 'code', label: 'Airfoil', v: '2412', text: true }, ALPHA = (v, lo = -12, hi = 16) => num('a', 'α, degrees', v, lo, hi, 1, [lo, hi, 0.5]), MACH = (v, lo = 1.05) => num('M', 'Mach number', v, lo, 20, 0.1, [lo, 5, 0.05]);
   const list = [];
   const add = (id, group, name, params, make) => list.push({ id, group, name, params, make });
   const AIR = 'Airfoils', WING = 'Wings', POT = 'Incompressible flow', VOL = 'Control volumes', SUP = 'Shocks and expansions', DUCT = 'Nozzles and charts';
@@ -282,8 +309,9 @@
     range(12, i => -0.6 + i * 0.1 + 0.02).forEach(y => { const l = stream(vel, [-0.55, y], q => q[0] > 1.55, 0.015); const near = l.some(q => body.some(b => hypot(q[0] - b[0], q[1] - b[1]) < 0.022));
       if (!near) f.line(cut(l, 4).map(q => [q[0] * S, -q[1] * S]), { w: 3, c: GREEN }); });   // one that grazes the body cannot be marched accurately
     f.line(s.outline.map(back), BODY).arrow([-440, 0], [-310, 0], { c: GREEN }).text(-375, -30, 'V_∞', { c: GREEN });
-    return `Inviscid and incompressible, from a panel method: c_l = ${fx(s.cl, 3)}. No separation is modeled.`.replace('c_l', 'cl');
+    return `Inviscid and incompressible, from a panel method: c_l = ${fx(s.cl, 3)}. No separation is modeled.${stalls(v)}`.replace('c_l', 'cl');
   });
+  const stalls = v => (abs(v.a) > 12 ? ' At such an angle most real airfoils have stalled, which inviscid theory cannot show.' : '');
   function cpAxes(f, top, low) {
     const step = top - low > 9 ? 2 : top - low > 4.5 ? 1 : 0.5, yt = []; for (let y = low; y <= top + 1e-9; y += step) yt.push(+y.toFixed(2));
     const P = f.axes({ x: 0, y: 0, w: 680, h: 420, xr: [0, 1], yr: [low, top], xt: [0, 0.2, 0.4, 0.6, 0.8, 1], yt: [], xl: 'x/c', yl: 'C_p', zero: true });
@@ -292,12 +320,12 @@
   }
   add('cp', AIR, 'Pressure distribution, Cp', [CODE, ALPHA(6)], (f, v) => {
     const s = panels(v.code, rad(v.a)), up = s.pts.filter(q => q.up), lo = s.pts.filter(q => !q.up).reverse(), most = max(...s.pts.map(q => -q.cp));
-    const P = cpAxes(f, max(1, Math.ceil(most * 2 + 0.2) / 2), -1), go = l => l.map(q => P(q.x, -q.cp));
+    const P = cpAxes(f, f.reach(0, max(1, Math.ceil(most * 2 + 0.2) / 2)), -1), go = l => l.map(q => P(q.x, -q.cp));
     f.line(go(up), { c: BLUE }).line(go(lo), { c: RED });
     const pick = (l, x) => l.reduce((b, q) => (abs(q.x - x) < abs(b.x - x) ? q : b)), a = pick(up, 0.55), b = pick(lo, 0.55), hi = -a.cp >= -b.cp;
-    f.text(P(a.x, 0)[0], P(0, -a.cp)[1] + (hi ? -34 : 36), 'Upper surface', { c: BLUE, size: 26, at: hi ? 0.15 : 0.5 }).text(P(b.x, 0)[0], P(0, -b.cp)[1] + (hi ? 32 : -30), 'Lower surface', { c: RED, size: 26 });
+    f.text(P(a.x, 0)[0], P(0, -a.cp)[1] + (hi ? -34 : 36), 'Upper surface', { c: BLUE, size: 26, at: hi ? 0.15 : 0.5 }).text(P(b.x, 0)[0], P(0, -b.cp)[1] + (hi && P(0, -b.cp)[1] < 365 ? 32 : -30), 'Lower surface', { c: RED, size: 26 });
     f.line(poly(foil(v.code).outline(80), [0, 560], 0, 680), BODY);
-    return `${foil(v.code).label} at α = ${String(v.a).replace("-", "−")}°: cl = ${fx(s.cl, 3)}, lowest Cp = ${fx(-most, 2)}. Inviscid and incompressible, from a panel method. Negative Cp is up.`;
+    return `${foil(v.code).label} at α = ${String(v.a).replace("-", "−")}°: cl = ${fx(s.cl, 3)}, lowest Cp = ${fx(-most, 2)}. Inviscid and incompressible, from a panel method. Negative Cp is up.${stalls(v)}`;
   });
   add('arrows', AIR, 'Pressure arrows on an airfoil', [CODE, ALPHA(6)], (f, v) => {
     const a = rad(v.a), s = panels(v.code, a), S = 720, at = p => poly(p, [0, 0], a, S), most = max(...s.pts.map(q => abs(q.cp))), k = min(0.16, 0.36 / most);
@@ -310,7 +338,7 @@
         q.cp < 0 ? f.arrow(p, e, { w: 3, c: BLUE }) : f.arrow(e, p, { w: 3, c: RED });
       });
     });
-    return `Length is proportional to |Cp|. Blue points away from the surface where p < p∞, red points toward it where p > p∞. cl = ${fx(s.cl, 3)}.`;
+    return `Length is proportional to |Cp|. Blue points away from the surface where p < p∞, red points toward it where p > p∞. cl = ${fx(s.cl, 3)}, inviscid.${stalls(v)}`;
   });
   add('cla', AIR, 'Lift curve, cl and α', [CODE, { name: 'thin', label: 'Thin airfoil theory', v: true }, { name: 'stall', label: 'Stall (illustrative)', v: true }, num('top', 'cl,max for the stall', 1.6, 0.5, 3, 0.1)], (f, v) => {
     const n = foil(v.code), A = panels(v.code, 0).clGamma, B = (panels(v.code, 0.1).clGamma - A * cos(0.1)) / sin(0.1), a0 = -atan(A / B), cl = a => A * cos(a) + B * sin(a), t0 = zeroLift(n);
@@ -359,8 +387,8 @@
     f.key(200, 250, [['One horseshoe vortex', { c: BLUE }], ...(v.ell ? [['Elliptic distribution', { c: RED, dash: 'dash' }]] : [])]);
     return `One horseshoe vortex: w = −(Γ₀/πb) / (1 − (2y/b)²).${v.ell ? ' Elliptic distribution with the same Γ₀ at midspan: w = −Γ₀/(2b), constant.' : ''} At the lifting line, which is the wing.`;
   });
-  add('induced', WING, 'Induced angle and induced drag', [{ ...CODE }, num('a', 'α, degrees', 14, 6, 20, 1), num('i', 'αi, degrees', 6, 2, 12, 1)], (f, v) => {
-    if (v.i >= v.a) no('Choose αi smaller than α, so that the wing still makes lift.');
+  add('induced', WING, 'Induced angle and induced drag', [{ ...CODE }, num('a', 'α, degrees', 14, 6, 20, 1, [6, 20, 0.5]), num('i', 'αi, degrees', 6, 2, 12, 1, [2, 12, 0.5])], (f, v) => {
+    if (v.i >= v.a) beyond('Choose αi smaller than α, so that the wing still makes lift.');
     const a = rad(v.a), i = rad(v.i), S = 640, q = [0, 0], at = p => poly(p.map(([x, y]) => [x - 0.25, y]), q, a, S), ray = (r, t) => [r * cos(t), -r * sin(t)];
     f.line(at(foil(v.code).outline(100)), BODY);
     [[PI, GREEN], [PI - i, BLUE], [PI - a, K]].forEach(([t, c]) => f.line([q, ray(620, t)], { w: 2.5, dash: 'dash', c })); f.line(at([[0, 0], [1, 0]]), { w: 2.5, dash: 'dash' });
@@ -370,7 +398,7 @@
     const L = 330, e = ray(L, PI / 2 - i), u = [0, e[1]]; f.line([q, u], { w: 2.5, dash: 'dash', c: GRAY }).arrow(q, e, { w: 6, c: BLUE }).text(e[0] + 16, e[1] + 24, 'L′', { c: BLUE, at: 0 }).arrow(u, e, { c: RED }).text(e[0] / 2, e[1] - 30, 'D_i′', { c: RED }).dot(q);
     return 'αeff = α − αi and Di′ = L′ sin αi: the lift is normal to the local wind. The angles are drawn larger than usual. For an elliptic distribution αi = CL/(πAR).';
   });
-  add('swept', WING, 'Swept wing', [num('s', 'Leading-edge sweep Λ, degrees', 35, 0, 70, 1), num('AR', 'Aspect ratio', 6, 1, 14, 0.5), num('tr', 'Taper ratio ct/cr', 0.4, 0, 1, 0.1), num('M', 'Mach number', 0.85, 0.1, 5, 0.05)], (f, v) => {
+  add('swept', WING, 'Swept wing', [num('s', 'Leading-edge sweep Λ, degrees', 35, 0, 70, 1), num('AR', 'Aspect ratio', 6, 1, 14, 0.5), num('tr', 'Taper ratio ct/cr', 0.4, 0, 1, 0.1, [0, 1, 0.05]), num('M', 'Mach number', 0.85, 0.1, 5, 0.05, [0.1, 3, 0.05])], (f, v) => {
     const L = rad(v.s), s = 330, cr = 4 * s / (v.AR * (1 + v.tr)), x = s * tan(L), ct = v.tr * cr, le = y => [y * tan(L), -y], Mn = v.M * cos(L), far = max(cr, x + ct);
     f.line([[0, 0], [x, -s], [x + ct, -s], [cr, 0], [x + ct, s], [x, s], [0, 0]], BODY).line([[-60, 0], [far + 60, 0]], { w: 2, dash: 'dash', c: GRAY });
     if (v.s) { f.line([[0, 0], [0, -s]], { w: 2.5, dash: 'dash' }); const m = PI / 2 - L / 2; f.arc([0, 0], 235, PI / 2 - L, PI / 2).text(262 * cos(m), -262 * sin(m), 'Λ'); }
@@ -382,8 +410,8 @@
     if (v.M > 1) { const u = mu(v.M), l = min(far + 80, (s + 70) / tan(u)); [1, -1].forEach(k => f.line([[0, 0], [l, k * l * tan(u)]], { c: ORANGE, w: 4, dash: 'dash' })); f.text(l + 10, -l * tan(u) - 14, 'Mach line', { c: ORANGE, at: 0, size: 26 }); say += ` The leading edge is ${Mn < 1 ? 'subsonic: it lies behind the Mach line' : 'supersonic: it lies ahead of the Mach line'} (μ = ${fx(deg(u), 1)}°).`; }
     return `${say} Quarter-chord sweep ${fx(deg(atan(tan(L) - (1 - v.tr) / (v.AR * (1 + v.tr)))), 1)}°. AR = b²/S = ${fx(v.AR, 1)}, drawn to scale.`;
   });
-  add('polar', WING, 'Drag polar', [num('d0', 'CD,0', 0.02, 0.002, 0.2, 0.002), num('AR', 'Aspect ratio', 8, 1, 40, 0.5), num('e', 'Oswald efficiency e', 0.85, 0.3, 1, 0.05), num('top', 'Largest CL shown', 1.4, 0.4, 3, 0.1)], (f, v) => {
-    const k = 1 / (PI * v.e * v.AR), cd = c => v.d0 + k * c * c, best = sqrt(v.d0 / k), ld = best / (2 * v.d0), st = nice(cd(v.top) / 4.5), right = Math.ceil(cd(v.top) / st - 1e-9) * st, top = Math.ceil(v.top / 0.2 + 0.5 - 1e-9) * 0.2;
+  add('polar', WING, 'Drag polar', [num('d0', 'CD,0', 0.02, 0.002, 0.2, 0.002, [0.002, 0.1, 0.001]), num('AR', 'Aspect ratio', 8, 1, 40, 0.5, [1, 20, 0.5]), num('e', 'Oswald efficiency e', 0.85, 0.3, 1, 0.05, [0.3, 1, 0.01]), num('top', 'Largest CL shown', 1.4, 0.4, 3, 0.1)], (f, v) => {
+    const k = 1 / (PI * v.e * v.AR), cd = c => v.d0 + k * c * c, best = sqrt(v.d0 / k), ld = best / (2 * v.d0), far = f.reach(0, cd(v.top)), st = nice(far / 4.5), right = Math.ceil(far / st - 1e-9) * st, top = Math.ceil(v.top / 0.2 + 0.5 - 1e-9) * 0.2;
     const P = f.axes({ x: 0, y: 0, w: 640, h: 440, xr: [0, right], yr: [0, top], xt: ticks(0, right, st), yt: ticks(0, top, top > 2 ? 0.4 : 0.2), dx: max(1, -Math.floor(Math.log10(st) + 1e-9)), dy: 1, xl: 'C_D', yl: 'C_L' });
     f.line(range(61, i => { const c = v.top * i / 60; return P(cd(c), c); }), { c: BLUE }).line([P(v.d0, 0), P(v.d0, v.top)], { w: 2, dash: 'dash', c: GRAY });
     const z = P(v.d0, 0); f.text(z[0] + 14, z[1] - 24, 'C_{D,0}', { at: 0, size: 26 });
@@ -392,7 +420,7 @@
     return `Parabolic model CD = CD,0 + CL²/(πeAR); CD,0 and e are inputs, not computed, and stall is not modeled. (L/D)max = ${fx(ld, 1)} at CL = ${fx(best, 3)}, CD = 2CD,0 = ${fx(2 * v.d0, 3)}${best > v.top ? ' (above the CL shown)' : ''}.`;
   });
 
-  add('cylinder', POT, 'Flow over a cylinder', [num('k', 'Γ / (4πV∞R)', 0, 0, 2, 0.1)], (f, v) => {
+  add('cylinder', POT, 'Flow over a cylinder', [num('k', 'Γ / (4πV∞R)', 0, 0, 2, 0.1, [0, 2, 0.05])], (f, v) => {
     const k = v.k, R = 130, vel = (x, y) => { const r2 = x * x + y * y; return [1 - (x * x - y * y) / (r2 * r2) + 2 * k * y / r2, -2 * x * y / (r2 * r2) - 2 * k * x / r2]; };
     range(14, i => -2.6 + i * 0.4).forEach(y => { const l = stream(vel, [-3.2, y], q => q[0] > 3.2 || q[0] < -3.4 || abs(q[1]) > 4, 0.03, (a, b) => a * a + b * b < 1); if (l.length > 60) f.line(cut(l, 4).map(q => [q[0] * R, -q[1] * R]), { w: 3, c: GREEN }); });
     f.line(range(73, i => [R * cos(i * PI / 36), R * sin(i * PI / 36)]), BODY);
@@ -400,8 +428,8 @@
     f.arrow([-570, 0], [-450, 0], { c: GREEN }).text(-510, -30, 'V_∞', { c: GREEN }); if (k) f.text(0, 0, 'Γ', { size: 40 });
     return `Potential flow, clockwise circulation. Red: stagnation point${k < 1 ? 's' : ''}${k > 1 ? ', off the surface' : ''}. Lift per unit span is ρV∞Γ.`;
   });
-  add('cylcp', POT, 'Cp around a cylinder', [num('k', 'Γ / (4πV∞R)', 0, 0, 1, 0.1)], (f, v) => {
-    const cp = t => 1 - (2 * sin(t) + 2 * v.k) ** 2, low = Math.floor(1 - 4 * (1 + v.k) ** 2), st = low < -8 ? 3 : 1, yt = []; for (let y = 1; y >= low; y -= st) yt.push(y);
+  add('cylcp', POT, 'Cp around a cylinder', [num('k', 'Γ / (4πV∞R)', 0, 0, 1, 0.1, [0, 1, 0.05])], (f, v) => {
+    const cp = t => 1 - (2 * sin(t) + 2 * v.k) ** 2, low = -f.reach(0, -Math.floor(1 - 4 * (1 + v.k) ** 2)), st = low < -8 ? 3 : 1, yt = []; for (let y = 1; y >= low; y -= st) yt.push(y);
     const P = f.axes({ x: 0, y: 0, w: 680, h: 400, xr: [0, 360], yr: [low, 1], xt: [0, 90, 180, 270, 360], yt, dx: 0, dy: 0, xl: 'θ, degrees', yl: 'C_p', zero: true });
     f.line(range(121, i => P(i * 3, cp(i * PI / 60))), { c: BLUE });
     return 'Cp = 1 − (2 sin θ + Γ/(2πV∞R))², with θ counterclockwise from the rear stagnation point of the non-lifting flow.';
@@ -432,7 +460,7 @@
     return `u/Ue over y/δ. Laminar: the Blasius solution for a flat plate, δ = ${fx(edge, 2)} x/√Re at 0.99 Ue. Turbulent: u/Ue = (y/δ)^(1/7).`;
   });
 
-  add('cone', SUP, 'Mach waves from a moving source', [num('M', 'Mach number', 2, 0, 5, 0.1)], (f, v) => {
+  add('cone', SUP, 'Mach waves from a moving source', [num('M', 'Mach number', 2, 0, 5, 0.1, [0, 5, 0.05])], (f, v) => {
     const T = v.M > 1 ? 560 / v.M : 210;        // radius of the oldest circle; the source moves to the left
     range(5, i => (i + 1) / 5).forEach(t => { f.arc([v.M * T * t, 0], T * t, 0, 2 * PI, { w: 3, c: BLUE }); f.dot([v.M * T * t, 0], { w: 3, c: GRAY }); });
     f.dot([0, 0], { c: RED }).arrow([-16, 0], [-120, 0], { c: RED }).text(-68, 32, 'V', { c: RED });
@@ -446,7 +474,7 @@
     f.text(-230, 0, `M_1 = ${fx(M, 2)}`).text(230, 0, `M_2 = ${fx(M2, 3)}`);
     return `p₂/p₁ = ${fx(p, 3)}, ρ₂/ρ₁ = ${fx(r, 3)}, T₂/T₁ = ${fx(p / r, 3)}, p₀₂/p₀₁ = ${fx(p0Shock(M), 4)}. Arrows are to scale: u₂/u₁ = ${fx(1 / r, 3)}.`;
   });
-  add('oblique', SUP, 'Oblique shock at a corner', [MACH(2), num('th', 'θ, degrees', 15, 1, 45, 1)], (f, v) => {
+  add('oblique', SUP, 'Oblique shock at a corner', [MACH(2), num('th', 'θ, degrees', 15, 1, 45, 1, [1, 45, 0.5])], (f, v) => {
     const th = rad(v.th), s = needShock(v.M, th), L = 460, H = 400, k = min(L / cos(s.b), H / sin(s.b));
     f.wall([-380, 0], [0, 0]).wall([0, 0], [L * cos(th), -L * sin(th)]).line([[0, 0], [k * cos(s.b), -k * sin(s.b)]], { c: RED, w: 6 });
     [70, 150, 230].forEach(y => { const x = y / tan(s.b), l = max(60, (L - x) * 0.9 / cos(th)); if (x < L - 40) f.line([[-380, -y], [x, -y]], { w: 3, c: GREEN }).arrow([x, -y], [x + l * cos(th), -y - l * sin(th)], { w: 3, c: GREEN }); });
@@ -454,7 +482,7 @@
     f.text(-250, -290, `M_1 = ${fx(v.M, 2)}`).text(L * cos(th) + 24, -L * sin(th) - 20, `M_2 = ${fx(s.M, 2)}`, { at: 0 });
     return `Weak shock: β = ${fx(deg(s.b), 2)}°, M₂ = ${fx(s.M, 4)}, p₂/p₁ = ${fx(s.p, 4)}. Largest turn at this Mach number: ${fx(deg(turn(v.M, betaMax(v.M))), 1)}°.`;
   });
-  add('expansion', SUP, 'Expansion fan at a corner', [MACH(2), num('th', 'θ, degrees', 20, 1, 60, 1)], (f, v) => {
+  add('expansion', SUP, 'Expansion fan at a corner', [MACH(2), num('th', 'θ, degrees', 20, 1, 60, 1, [1, 60, 0.5])], (f, v) => {
     const th = rad(v.th), s = needFan(v.M, th), a = mu(v.M), b = mu(s.M) - th, L = 380;
     f.wall([-380, 0], [0, 0]).wall([0, 0], [L * cos(th), L * sin(th)]).line([[0, 0], [L, 0]], { w: 2, dash: 'dash', c: GRAY });
     range(6, i => a + (b - a) * i / 5).forEach((t, i) => f.line([[0, 0], [430 * cos(t), -430 * sin(t)]], { w: i % 5 ? 2.5 : 5, c: BLUE }));
@@ -467,17 +495,17 @@
     f.arc([0, 0], 300, -th, 0).text(314, 300 * tan(th / 2), 'θ', { at: 0 }).text(-250, -250, `M_1 = ${fx(v.M, 2)}`).text(L * cos(th) + 30, L * sin(th) - 10, `M_2 = ${fx(s.M, 2)}`, { at: 0 });
     return `ν₂ = ν₁ + θ: M₂ = ${fx(s.M, 4)}, p₂/p₁ = ${fx(s.p, 4)}. Fan from μ₁ = ${fx(deg(a), 1)}° to μ₂ = ${fx(deg(mu(s.M)), 1)}°, each measured from the local flow.`;
   });
-  add('reflect', SUP, 'Shock reflection from a wall', [MACH(3), num('th', 'θ, degrees', 12, 1, 30, 1)], (f, v) => {
-    const th = rad(v.th), a = needShock(v.M, th), b = shock(a.M, th) || no(`No regular reflection: at M₂ = ${fx(a.M, 2)} the flow cannot turn back through ${v.th}°. A Mach reflection forms.`), H = 300;
+  add('reflect', SUP, 'Shock reflection from a wall', [MACH(3), num('th', 'θ, degrees', 12, 1, 30, 1, [1, 30, 0.5])], (f, v) => {
+    const th = rad(v.th), a = needShock(v.M, th), b = shock(a.M, th) || beyond(`No regular reflection: at M₂ = ${fx(a.M, 2)} the flow cannot turn back through ${v.th}°. A Mach reflection forms.`), H = 300;
     const x = H / tan(a.b), r = b.b - th;                                       // the reflected shock's angle to the wall
     const n = H / (tan(r) + tan(th)), top = min(n, 560), end = max(x + top, 520);   // where it meets the wedge surface
     f.wall([-240, 0], [0, 0]).wall([0, 0], [end * 0.98, -end * 0.98 * tan(th)]).wall([-240, -H], [end, -H], { flip: true });
     const y1 = tan(a.b), X = H / y1, meet = (H + X * tan(r)) / (tan(r) + tan(th));   // reflected: y = H - (x - X) tan r; wedge: y = x tan th
     f.line([[0, 0], [X, -H]], { c: RED, w: 6 }).line([[X, -H], [min(meet, end), -(H - (min(meet, end) - X) * tan(r))]], { c: RED, w: 6 });
-    f.text(-130, -H / 2, `M_1 = ${fx(v.M, 2)}`).text((X + meet) / 3, -(H + meet * tan(th)) / 3, `M_2 = ${fx(a.M, 2)}`, { size: 26 }).text(max(meet, X) + 20, -H * 0.8, `M_3 = ${fx(b.M, 2)}`, { size: 26, at: 0 });
+    const m = min(meet, end); f.text(-130, -H / 2, `M_1 = ${fx(v.M, 2)}`).text((X + m) / 3, -(H + m * tan(th)) / 3, `M_2 = ${fx(a.M, 2)}`, { size: 26 }).text(max(m, X) + 20, -H * 0.8, `M_3 = ${fx(b.M, 2)}`, { size: 26, at: 0 });
     return `β₁ = ${fx(deg(a.b), 1)}°, then β₂ = ${fx(deg(b.b), 1)}° from the flow in region 2, or Φ = β₂ − θ = ${fx(deg(r), 1)}° from the wall. p₃/p₁ = ${fx(a.p * b.p, 2)}.`;
   });
-  const DIA = [MACH(3), ALPHA(5, 0, 25), num('e', 'Half angle ε, degrees', 10, 0, 25, 1)];
+  const DIA = [MACH(3), ALPHA(5, 0, 25), num('e', 'Half angle ε, degrees', 10, 0, 25, 1, [0, 25, 0.5])];
   const waves = (f, v, S = 420) => {
     const a = rad(v.a), e = rad(v.e), s = diamond(v.M, a, e), at = p => poly(p, [0, 0], a, S), h = tan(e) / 2, [le, up, te, lo] = at([[0, 0], [0.5, h], [1, 0], [0.5, -h]]);
     const ray = (o, t, o2) => f.line([o, [o[0] + 300 * cos(t), o[1] - 300 * sin(t)]], o2);
@@ -504,7 +532,7 @@
   });
   add('diamond', SUP, 'Supersonic diamond airfoil', DIA, waves);
   add('diacp', SUP, 'Cp on a diamond (ε = 0: flat plate)', DIA, (f, v) => {
-    const s = diamond(v.M, rad(v.a), rad(v.e)), c = s.cp, top = max(0.1, Math.ceil(max(...c.map(q => -q)) * 10 + 0.3) / 10), low = min(-0.1, -Math.ceil(max(...c) * 10 + 0.3) / 10), step = top - low > 0.9 ? 0.2 : 0.1;
+    const s = diamond(v.M, rad(v.a), rad(v.e)), c = s.cp, top = f.reach(0, max(0.1, Math.ceil(max(...c.map(q => -q)) * 10 + 0.3) / 10)), low = -f.reach(1, max(0.1, Math.ceil(max(...c) * 10 + 0.3) / 10)), step = top - low > 2.5 ? 0.5 : top - low > 0.9 ? 0.2 : 0.1;
     const P = f.axes({ x: 0, y: 0, w: 680, h: 420, xr: [0, 1], yr: [low, top], xt: [0, 0.2, 0.4, 0.6, 0.8, 1], xl: 'x/c', yl: 'C_p', zero: true });
     for (let y = Math.ceil(low / step - 1e-9) * step; y <= top + 1e-9; y += step) { const q = P(0, y); f.line([q, [-9, q[1]]], { w: 3 }).text(-16, q[1], fx(-y, 1), { size: 24, at: 1 }); }
     const draw = (a, b, col, name, front) => { f.line(abs(a - b) < 1e-9 ? [P(0, -a), P(1, -a)] : [P(0, -a), P(0.5, -a), P(0.5, -b), P(1, -b)], { c: col }); f.text(P(front ? 0.24 : 0.76, 0)[0], P(0, front ? -a : -b)[1] - 26, name, { c: col, size: 26 }); };
@@ -549,7 +577,7 @@
     return `A/A* = ${fx(v.A, 1)}: M = ${fx(a, 4)} (subsonic) or M = ${fx(b, 4)} (supersonic).`;
   });
   const force = { w: 3, c: BLUE };
-  add('cvwake', VOL, 'Airfoil drag from the wake', [num('d', 'Largest velocity deficit', 0.5, 0.05, 0.9, 0.05), num('w', 'Wake half-width, % of chord', 35, 5, 60, 5)], (f, v) => {
+  add('cvwake', VOL, 'Airfoil drag from the wake', [num('d', 'Largest velocity deficit', 0.5, 0.05, 0.9, 0.05, [0.05, 0.9, 0.01]), num('w', 'Wake half-width, % of chord', 35, 5, 60, 5, [5, 60, 1])], (f, v) => {
     // wake u = V(1 - d cos²(πy/2w)) for |y| < w; the upper and lower sides are streamlines, so the exit is taller by the lost mass flow
     const c = 230, w = v.w / 100 * c, H = 190, W = 760, U = 170, E = H + v.d * w / 2, u = y => (abs(y) < w ? 1 - v.d * cos(PI * y / 2 / w) ** 2 : 1), top = k => range(31, i => [W * i / 30, k * (H + (E - H) * (1 - cos(PI * i / 30)) / 2)]);
     f.box([...top(-1), ...top(1).reverse()]).line(poly(naca('0012').outline(80), [220, 0], 0, c), BODY);
@@ -568,7 +596,7 @@
     f.text(-U / 2, -H - 26, 'U', { c: GREEN }).text(W + U / 2, -H - 30, 'u(y)', { c: GREEN }).text(W * 0.55, -d * sqrt(0.55) - 28, 'δ(x)', { c: BLUE }).text(W / 2, -H - 66, 'Mass leaves: ρUδ*', { c: GREEN, size: 26 }).arrow([W * 0.62, -32], [W * 0.46, -32], { c: RED, w: 5 }).text(W * 0.44, -34, 'D′ on the fluid', { c: RED, at: 1, size: 26 });
     return `D′ = ρU²θ, with θ = ∫ (u/U)(1 − u/U) dy at the exit. Blasius: δ = ${fx(B.edge, 2)}, δ* = ${fx(B.d1, 3)}, θ = ${fx(B.d2, 3)}, all times x/√Re. The height is exaggerated.`;
   });
-  add('cvtube', VOL, 'Stream tube', [num('A', 'Area ratio A2/A1', 0.5, 0.2, 2, 0.1)], (f, v) => {
+  add('cvtube', VOL, 'Stream tube', [num('A', 'Area ratio A2/A1', 0.5, 0.2, 2, 0.1, [0.2, 2, 0.05])], (f, v) => {
     const m = max(1, v.A), h1 = 170 / m, h2 = h1 * v.A, W = 620, U = 150 * min(1, v.A) ** 0.5, h = x => h1 + (h2 - h1) * (1 - cos(PI * x)) / 2, V2 = 1 / v.A, side = k => range(31, i => [W * i / 30, k * h(i / 30)]);
     f.line(side(-1), { w: 6 }).line(side(1), { w: 6 }).box([...range(31, i => [W * i / 30, 9 - h(i / 30)]), ...range(31, i => [W * (1 - i / 30), h(1 - i / 30) - 9])]);
     [-0.6, 0, 0.6].forEach(y => f.arrow([-U - 8, y * h1], [-8, y * h1], { c: GREEN }).arrow([W + 8, y * h2], [W + 8 + U * V2, y * h2], { c: GREEN }));
@@ -585,7 +613,8 @@
 
   add('axes', DUCT, 'Empty axes', [], f => { f.arrow([0, 0], [640, 0]).arrow([0, 0], [0, -400]).text(664, 0, 'x', { at: 0 }).text(0, -430, 'y'); return 'Plain axes to sketch any curve on.'; });
 
-  function build(id, values, widthOf) {
+  // held: how far the axes reached before, see reach(). Gives the marks, a note, the values used and how far the axes reach now.
+  function build(id, values, widthOf, held) {
     if (widthOf) measure = widthOf;
     const t = list.find(x => x.id === id), v = {};
     t.params.forEach(p => {
@@ -593,9 +622,20 @@
       if (p.lo != null) { x = Number(x); if (!isFinite(x) || x < p.lo || x > p.hi) no(`${p.label} must be from ${p.lo} to ${p.hi}.`.replace(/-/g, '−')); }
       v[p.name] = typeof x === 'string' ? x.trim() : x;
     });
-    const f = new Fig(), note = t.make(f, v); return { marks: f.m, note };
+    const f = new Fig(held), note = t.make(f, v); return { marks: f.m, note, v, held: f.next };
+  }
+  // In place of a figure whose values the theory does not cover: a frame as large as the usual figure, with the values and the reason.
+  function refuse(id, values, message, widthOf) {
+    const t = list.find(x => x.id === id), b = [Infinity, Infinity, -Infinity, -Infinity], f = new Fig(), see = (x, y) => { b[0] = min(b[0], x); b[1] = min(b[1], y); b[2] = max(b[2], x); b[3] = max(b[3], y); };
+    build(id, {}, widthOf).marks.forEach(m => (m.pts || m.arrow || [[m.x, m.y], [m.x + measure(m.text, m.size), m.y + m.size]]).forEach(q => see(...q)));
+    const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2, wide = (b[2] - b[0]) * 0.86, lines = [''];
+    message.split(' ').forEach(w => { const l = lines[lines.length - 1], n = l ? l + ' ' + w : w; if (l && measure(n, 30) > wide) lines.push(w); else lines[lines.length - 1] = n; });
+    const set = t.params.filter(p => p.lo != null).map(p => p.label.replace(', degrees', '') + ' = ' + String(values[p.name] != null ? values[p.name] : p.v).replace('-', '−') + (/degrees/.test(p.label) ? '°' : '')).join(', ');
+    f.box([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], { c: GRAY });
+    const top = y - (lines.length * 40 + 50) / 2 + 20; f.text(x, top, set, { size: 30 }); lines.forEach((l, i) => f.text(x, top + 56 + i * 40, l, { c: RED }));
+    return f.m;
   }
   const order = [AIR, WING, POT, VOL, SUP, DUCT]; list.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
-  root.Aero = { list, build, load, calc: { foil, zeroLift, blasius, shock, fan, nu, mu, diamond, panels, naca, machOf, areaRatio, pShock, mShock, p0Shock, turn, betaMax } };
+  root.Aero = { list, build, refuse, load, calc: { foil, zeroLift, blasius, shock, fan, nu, mu, diamond, panels, naca, machOf, areaRatio, pShock, mShock, p0Shock, turn, betaMax } };
   if (typeof module !== 'undefined') module.exports = root.Aero;
 })(typeof window !== 'undefined' ? window : globalThis);

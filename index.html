@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Slides">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <header id="top">
@@ -30,9 +30,10 @@
 <div id="lockNote" role="alert" hidden>This board is open in another tab. What you write here is not saved. Close the other tab, then reload this one.</div>
 <main>
   <nav id="panel" aria-label="Slides"><ol id="thumbs"></ol><button class="tb" id="bAdd">Add slide</button></nav>
-  <section id="stage" aria-label="Slide">
+  <div id="mid"><section id="stage" aria-label="Slide">
     <div id="slide"><p id="wait" role="status"></p><canvas id="base"></canvas><canvas id="live" tabindex="0" aria-label="Drawing area"></canvas><div id="selbar" role="toolbar" aria-label="Selection" hidden></div></div>
   </section>
+  <section id="tune" aria-labelledby="tName" hidden><div id="tHead"><h2 id="tName"></h2><p id="tNote" role="status"></p><button class="tb main" id="tDone">Done</button></div><div id="tParams"></div></section></div>
 </main>
 <footer id="bar" role="toolbar" aria-label="Writing tools">
   <div class="g" id="nav">
@@ -106,10 +107,10 @@
 </form></dialog>
 <input type="file" id="picFile" accept="image/*" hidden>
 <input type="file" id="file" accept=".pdf,application/pdf,.json,application/json" hidden>
-<script src="js/ink-shapes.js?v=7"></script>
-<script src="js/eq.js?v=7"></script>
-<script src="js/aero.js?v=7"></script>
-<script src="js/pdf.js?v=7"></script>
-<script src="js/app.js?v=7"></script>
+<script src="js/ink-shapes.js?v=8"></script>
+<script src="js/eq.js?v=8"></script>
+<script src="js/aero.js?v=8"></script>
+<script src="js/pdf.js?v=8"></script>
+<script src="js/app.js?v=8"></script>
 </body>
 </html>

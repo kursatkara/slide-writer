@@ -15,7 +15,8 @@ page: no server, no account, no build step, and nothing you write leaves your co
   distributions, lift curves, drag polars, forces, streamlines, wings and downwash, cylinder flow,
   boundary layers, control volumes, shocks, expansion fans, nozzles and charts. Set the airfoil,
   angle or Mach number and the figure is computed from the governing relations (`js/aero.js`; the
-  picker says which theory each one uses). A figure is a group of ordinary marks; **Ungroup** takes it apart.
+  picker says which theory each one uses). On the slide, **Change values** opens sliders that recompute the figure in place;
+  where the theory has no answer, such as a detached shock, the figure says so. A figure is a group of ordinary marks; **Ungroup** takes it apart.
 - Equations: type LaTeX, or pick from a list for aerodynamics (conservation laws, thin airfoil theory, finite wings,
   boundary layers, isentropic flow, shocks). They stay sharp at any size and in the PDF. Tap **Edit** on a selected one
   to change it. `align`, `\bm`, `\mathcal`, `\overline` and most of amsmath work; packages and `\ref` do not.
