@@ -1043,7 +1043,7 @@
       const it = figOf(me.fg); if (!it) return;
       const { set: to, s } = path[i], k = s ? min(1, (t - t0) / 1000 / s) : 1, v = { ...from };
       for (const n in to) v[n] = k === 1 ? to[n] : typeof to[n] === 'number' ? from[n] + (to[n] - from[n]) * k : from[n];
-      me.next = v; retune(); if (k === 1) { from = figOf(me.fg).fig.v; t0 = t; if (++i === path.length) { settle(); return; } }
+      me.next = v; me.asIs = path[i].asIs; retune(); if (k === 1) { from = figOf(me.fg).fig.v; t0 = t; if (++i === path.length) { settle(); return; } }
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -1068,9 +1068,9 @@
   function jump(v) { tune.next = v; tune.asIs = true; retune(); settle(); }      // to values that are right as they are
   // To the values of a question or a step of the tutorial. from = where it begins; vs = keep that beside the result, as case A.
   function toCase(q, begun) {
-    let v = bare(figOf(tune.fg).fig.v); if (q.from && !begun) v = { ...v, ...q.from };
-    jump(q.vs ? { ...v, ref: v, tag: 'B' } : v); const n = Object.fromEntries(Object.entries(q.set).filter(([k, x]) => typeof x === 'number' && x !== v[k]));
-    play([...(Object.keys(n).length ? [{ set: n, s: 1.2 }] : []), { set: q.set, s: 0 }], '');
+    const only = window.Aero.list.find(t => t.id === figOf(tune.fg).fig.id).play.glide; let v = bare(figOf(tune.fg).fig.v); if (q.from && !begun) v = { ...v, ...q.from };
+    jump(q.vs ? { ...v, ref: v, tag: 'B' } : v); const n = Object.fromEntries(Object.entries(q.set).filter(([k, x]) => typeof x === 'number' && x !== v[k] && (!only || only.includes(k))));
+    play([...(Object.keys(n).length ? [{ set: n, s: 1.2 }] : []), { set: q.set, s: 0, asIs: !!only }], '');
   }
   function guide(...list) { tune.guide = true; $('tGuide').replaceChildren(...list); buttons(); }
   function endGuide() { settle(); tune.guide = false; tune.text = ''; buttons(); tune.shown = null; refreshTune(); }

@@ -1,12 +1,13 @@
 /* Playgrounds: whole experiments that fill a slide, to run in class and write over. Each is a figure as in js/aero.js, in
    slide units (1600 x 900), with a few things more:
-     play: { about, steps, lesson, runs, carry }
+     play: { about, steps, lesson, runs, carry, glide }
        steps   questions to put to the class: { name, ask, pick, right, from, set, then, vs }; pick = the guesses, right = the
                number of the right one, from = the values it begins with, set = the values that show the answer, vs = true
                to keep the first values beside the answer, as case A
        still   true when there are no moving specks
        lesson  the steps of a short tutorial: { say, set, from, vs }
        runs    what the buttons play: { name, path(v) } gives [{ set, s }], values to go to and in how many seconds
+       glide   the only values that a question or the tutorial changes little by little; the others are then set at once
        carry   (v, was) => v, for what depends on the values before, such as whether a tunnel has started
      f.flow = { at(x, y), inlet: [x, top, bottom], out }   the velocity in units per second, for the moving specks; at() gives
               null outside the flow. With box: [x0, y0, x1, y1] instead of inlet and out they start anywhere in it and live a few seconds
@@ -705,5 +706,196 @@
     }
   });
 
-  A.plays = { lowSpeed, limits, state, duct, burst, gasAt, carried, wing, layer, shaped, START, moment, critical };
+  /* ---------- the graduate course: SVD and DMD of a cylinder wake ---------- */
+  // The snapshots are the changes of u and v from their mean on the points of js/wake.js, rebuilt at any time from the harmonics.
+  const L = root.Learn, Z = root.Wake, SPAN_T = 60, MOST = 60; let street = null, sets = {}, NOISE = [];
+  function wake() {                    // { H: cos 1, sin 1, ..., at(t), rms }: u and v in turn at every point
+    if (street) return street;
+    const raw = atob(Z.data), n = Z.nx * Z.ny, half = (Z.ny + 1) / 2, H = Z.scale.map((k, q) => {
+      const o = new Float64Array(2 * n), s = Math.ceil(q / 2) % 2 ? -1 : 1;       // u of an even harmonic is the same above and below, v has the other sign; for an odd one it is the reverse
+      for (let j = 0; j < half; j++) for (let i = 0; i < Z.nx; i++) for (let c = 0; c < 2; c++) { const b = 2 * (2 * ((q * half + j) * Z.nx + i) + c), z = raw.charCodeAt(b) | raw.charCodeAt(b + 1) << 8, x = (z > 32767 ? z - 65536 : z) * k; o[2 * (j * Z.nx + i) + c] = x; o[2 * ((Z.ny - 1 - j) * Z.nx + i) + c] = c ? -s * x : s * x; if (j === half - 1 && (c ? s > 0 : s < 0)) o[2 * (j * Z.nx + i) + c] = 0; }
+      return o;
+    }).slice(1);
+    return (street = { H, at: t => L.mix(H, H.map((_, q) => (q % 2 ? sin : cos)(2 * PI * (Math.floor(q / 2) + 1) * Z.St * t))), rms: sqrt(H.reduce((s, h) => s + L.dot(h, h), 0) / 2 / (2 * n)) });
+  }
+  const noiseOf = k => NOISE[k] || (NOISE[k] = (r => Float32Array.from(wake().H[0], () => r()))(L.normal(1000 + k)));
+  const seen = (t, k, noise) => { const x = wake().at(t); if (noise) { const e = noiseOf(k), s = noise / 100 * wake().rms; for (let i = 0; i < x.length; i++) x[i] += s * e[i]; } return x; };
+  function learned(v) {                // the snapshots, their SVD, and DMD of rank r
+    const key = [v.m, v.dt, v.noise].join('|'); let s = sets[key];
+    if (!s) { const X = range(v.m, k => seen(k * v.dt, k, v.noise)); s = { X, ...L.svd(X), D: {} }; const old = Object.keys(sets); if (old.length > 5) delete sets[old[0]]; sets[key] = s; }
+    const r = min(v.r, v.m - 1); if (!s.D[r]) s.D[r] = L.dmd(s.X, s.G, r, v.dt); const all = s.s.reduce((a, b) => a + b * b, 0); return { ...s, d: s.D[r], share: s.s.map(q => q * q / all), end: (v.m - 1) * v.dt };
+  }
+  // Colored bands of a field on nx x ny points: for every level the outline of where the field is above it, painted from
+  // the lowest up. The outlines of one level are joined to one line; the ways between them are walked twice and leave no trace.
+  const TINT = ['#1f4e9e', '#4f7fc4', '#86abdc', '#b9d0ec', '#dfe9f6', '#fafafa', '#fbe3da', '#f6bfab', '#ea9079', '#d4594b', '#a82a2c'];
+  function shade(f, g, nx, ny, put, lim) {
+    const W = nx + 1, val = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny ? -1e30 : g[j * nx + i]), rim = [[0, 0], [nx - 1, 0], [nx - 1, ny - 1], [0, ny - 1]].map(p => put(...p)); f.line(rim, { c: TINT[0], w: 0.1, area: true });
+    range(10, k => (k - 4.5) / 5 * lim).forEach((c, k) => {
+      const next = new Map(), where = e => { const h = e % 2, q = (e - h) / 2, i = q % (W + 1) - 1, j = Math.floor(q / (W + 1)) - 1, a = val(i, j), b = h ? val(i, j + 1) : val(i + 1, j), s = a < -1e29 ? 1 : b < -1e29 ? 0 : (c - a) / (b - a); return put(h ? i : i + s, h ? j + s : j); };
+      for (let j = -1; j < ny; j++) for (let i = -1; i < nx; i++) {
+        const v = [val(i, j), val(i + 1, j), val(i + 1, j + 1), val(i, j + 1)], on = v.map(x => x > c), n = on[0] + on[1] + on[2] + on[3]; if (n === 0 || n === 4) continue;
+        const id = (a, b, h) => 2 * ((b + 1) * (W + 1) + a + 1) + h, e = [id(i, j, 0), id(i + 1, j, 1), id(i, j + 1, 0), id(i, j, 1)], out = [], into = []; for (let q = 0; q < 4; q++) { const a = on[q], b = on[(q + 1) % 4]; if (a && !b) out.push(q); else if (!a && b) into.push(q); }
+        if (out.length === 1) next.set(e[out[0]], e[into[0]]); else { const mid = (v[0] + v[1] + v[2] + v[3]) / 4 > c; out.forEach(q => next.set(e[q], e[(q + (mid ? 1 : 3)) % 4])); }
+      }
+      const line = []; let first = null;
+      while (next.size) { const s = next.keys().next().value; let e = s; const loop = []; do { loop.push(where(e)); const t = next.get(e); next.delete(e); e = t; } while (e !== s && e != null && next.has(e)); loop.push(loop[0]); line.push(...loop); if (first) line.push(first); else first = loop[0]; }
+      if (line.length > 3) f.line(line.map(q => [+q[0].toFixed(1), +q[1].toFixed(1)]), { c: TINT[k + 1], w: 0.1, area: true });
+    });
+  }
+  const PLACE = Z && 2 * (16 * Z.nx + 32) + 1;             // v at x = 3 D on the center line
+  const WAKE = { m: 40, dt: 0.5, r: 4, noise: 0, j: 1, kind: 'SVD', show: 'v', t: 10 };
+  add({
+    id: 'wake', group: 'Playgrounds', name: 'Cylinder wake: SVD and DMD',
+    params: [num('t', 'Time tU/D', 10, 0, SPAN_T, 0.25), num('r', 'Rank r', 4, 1, 12, 1), num('m', 'Snapshots m', 40, 8, MOST, 1), num('dt', 'Time between snapshots, D/U', 0.5, 0.1, 5, 0.05), num('noise', 'Noise, % of the rms fluctuation', 0, 0, 100, 5),
+      { name: 'kind', label: 'Method', v: 'SVD', of: ['SVD', 'DMD'] }, num('j', 'Mode shown', 1, 1, 12, 1), { name: 'show', label: 'Velocity', v: 'v', of: ['u', 'v'] }],
+    play: {
+      about: 'Take snapshots of a vortex street, find its modes with the SVD, and let DMD learn its frequencies and forecast it.', still: true,
+      carry: v => ({ ...v, r: Math.round(v.r), m: Math.round(v.m), j: Math.round(v.j) }),
+      runs: [
+        { name: 'Let it flow', path: () => [{ set: { t: 0 }, s: 0 }, { set: { t: 60 }, s: 15 }] },
+        { name: 'Raise the rank', path: v => [{ set: { r: 1 }, s: 0 }, { set: { r: 12 }, s: 8 }, { set: { r: v.r }, s: 1 }] },
+        { name: 'Slow the camera', path: v => [{ set: { dt: 0.5 }, s: 0 }, { set: { dt: 5 }, s: 10 }, { set: { dt: v.dt }, s: 1 }] }
+      ],
+      steps: [
+        { name: 'How many modes', ask: 'Each snapshot holds 5,346 numbers. How many SVD modes carry 90% of the fluctuation energy of this street?', pick: ['2', 'About 20', 'All 40'], right: 0, from: { ...WAKE, r: 1 }, set: { ...WAKE, r: 2 }, then: 'Two carry about 95%. The flow repeats itself, so its snapshots lie close to a plane in a space of 5,346 dimensions.' },
+        { name: 'Why pairs', ask: 'Modes 1 and 2 have nearly the same energy and look alike. How do they differ?', pick: ['One is noise', 'Shifted along x', 'Another frequency'], right: 1, from: { ...WAKE, j: 1 }, set: { ...WAKE, j: 2 }, then: 'Mode 2 is mode 1 shifted by a quarter wavelength. A traveling wave needs two fixed shapes, like cos(kx − ωt) = cos kx cos ωt + sin kx sin ωt.' },
+        { name: 'A slow camera', ask: 'The street sheds at St = 0.168, a period of 6 D/U. We take a snapshot every 5 D/U. What does DMD report?', pick: ['St = 0.168', 'A lower St', 'Nothing'], right: 1, from: { ...WAKE, kind: 'DMD', r: 2, dt: 0.5 }, set: { ...WAKE, kind: 'DMD', r: 2, dt: 5 }, vs: true, then: 'A lower one, |0.1675 − 1/5| = 0.0325. That is aliasing: fewer than two snapshots a period. The fit is good at the snapshots and wrong between them.' },
+        { name: 'Noise and the singular values', ask: 'We add noise as strong as the fluctuation itself. What happens to the singular values?', pick: ['All grow alike', 'A floor appears', 'Nothing changes'], right: 1, from: { ...WAKE, r: 2 }, set: { ...WAKE, r: 2, noise: 100 }, vs: true, then: 'A floor appears. The first pair still stands above it, and the rebuilt field is much cleaner than the snapshot: truncation removes noise.' },
+        { name: 'Noise and the forecast', ask: 'Same noise, now with DMD. The true street never decays. What does the DMD forecast do?', pick: ['Decays', 'Stays', 'Grows'], right: 0, from: { ...WAKE, kind: 'DMD', r: 2, dt: 0.2, t: 55 }, set: { ...WAKE, kind: 'DMD', r: 2, dt: 0.2, noise: 100, t: 55 }, vs: true, then: 'It decays. Noise in the first snapshot of each pair biases least squares, so the eigenvalues fall inside the unit circle. Total least squares DMD corrects this.' }
+      ],
+      lesson: [
+        { say: 'Behind the cylinder vortices leave in turn. We take off the mean and keep what changes: red is up, blue is down. One snapshot is one long column of numbers.', set: { ...WAKE, t: 4 } },
+        { say: 'Put 40 snapshots side by side and take the SVD, X = UΣVᵀ. The squares of the singular values are the energies of the modes. They fall fast.', set: { ...WAKE, t: 10 } },
+        { say: 'Keep r modes and drop the rest. No other r shapes rebuild these snapshots with a smaller squared error. Case A has 2 modes and case B has 6.', from: { ...WAKE, r: 2 }, set: { ...WAKE, r: 6 }, vs: true },
+        { say: 'DMD asks another question: which matrix takes each snapshot to the next? Its eigenvalues lie on the unit circle, so the modes neither grow nor decay.', set: { ...WAKE, kind: 'DMD', r: 6 } },
+        { say: 'The angle of an eigenvalue is a frequency. DMD saw only the dots, up to 19.5 D/U; the orange line is its forecast. Compare it with the flow, in gray.', set: { ...WAKE, kind: 'DMD', r: 6, t: 50 } },
+        { say: 'Rank 5 cuts a pair of eigenvalues in two. A real eigenvalue takes its place, and a mode that should travel cannot. Look at the pairs before you choose r.', from: { ...WAKE, kind: 'DMD', r: 6, t: 50 }, set: { ...WAKE, kind: 'DMD', r: 5, t: 50 }, vs: true }
+      ]
+    },
+    make(f, v) {
+      const s = learned(v), old = v.ref && learned(v.ref), c = v.show === 'u' ? 0 : 1, name = c ? 'v' : 'u', D = 56, r = s.d.r, all = Z.nx * Z.ny, k = min(MOST - 1, Math.round(v.t / v.dt)), DMD = v.kind === 'DMD', j = min(v.j, r);
+      const part = x => { const o = new Float64Array(all); for (let i = 0; i < all; i++) o[i] = x[2 * i + c]; return o; }, W = wake(), top = c ? 0.6 : 0.45;
+      const pictures = (s, v) => { const real = W.at(v.t), x = v.noise ? seen(v.t, min(MOST - 1, Math.round(v.t / v.dt)), v.noise) : real, R = range(min(v.r, s.s.filter(q => q > 1e-7 * s.s[0]).length), i => i), svd = L.mix(R.map(s.U), R.map(i => L.dot(s.U(i), x))), dm = L.mix(R.slice(0, s.d.r).map(s.d.U), s.d.at(v.t)), size = L.dot(real, real), miss = y => { let e = 0; for (let i = 0; i < y.length; i++) e += (y[i] - real[i]) ** 2; return sqrt(e / size); }; return { x, svd, dm, miss: [miss(svd), miss(dm)] }; };
+      const p = pictures(s, v), po = old && pictures(old, v.ref), main = s.d.list.find(q => q.f > 1e-6) || s.d.list[0], mainOf = s => s.d.list.find(q => q.f > 1e-6) || s.d.list[0], X0 = 60, Y = [62, 336, 610];
+      const field = (g, y, lim, title) => { f.text(X0, y - 24, title, { at: 0, size: 26 }); shade(f, g, Z.nx, Z.ny, (i, q) => [X0 + (i * Z.h) * D, y + (Z.ny - 1 - q) * Z.h * D], lim); const body = range(33, i => [X0 + D + D / 2 * cos(i * PI / 16), y + 2 * D - D / 2 * sin(i * PI / 16)]); f.line(body, { c: '#ffffff', w: 0.1, area: true }).line(body, BODY); };
+      field(part(p.x), Y[0], top, `Flow at tU/D = ${fx(v.t, 1)}: ${name}′/U${v.noise ? ', with noise' : ''}`); field(part(DMD ? p.dm : p.svd), Y[1], top, DMD ? `DMD of rank ${r}, ${v.t > s.end + 1e-9 ? 'forecast' : 'inside the snapshots'}` : `The same flow in ${min(v.r, v.m)} SVD mode${v.r > 1 ? 's' : ''}`);
+      const q = s.d.list[j - 1], second = DMD && q.f < -1e-6, js = min(v.j, v.r, s.s.filter(q => q > 1e-7 * s.s[0]).length); let g = part(DMD ? s.d.mode(q, second ? 1 : 0) : s.U(js - 1)); const big = g.reduce((a, b) => max(a, abs(b)), 1e-12), sign = g[14 * Z.nx + 30] < 0 ? -1 : 1; g = g.map(x => x * sign / big);
+      field(g, Y[2], 1, DMD ? `DMD mode ${j}, ${abs(q.f) < 1e-6 ? 'no oscillation' : `${second ? 'imaginary' : 'real'} part, St = ${fx(abs(q.f), 3)}`}` : `SVD mode ${js}, ${fx(s.share[js - 1] * 100, 1)}% of the energy`);
+      f.line([[X0 + 4 * D - 7, Y[0] + 2 * D], [X0 + 4 * D + 7, Y[0] + 2 * D]], { c: ORANGE, w: 4 }).line([[X0 + 4 * D, Y[0] + 2 * D - 7], [X0 + 4 * D, Y[0] + 2 * D + 7]], { c: ORANGE, w: 4 });
+      // singular values
+      const Q = f.axes({ x: 790, y: 78, w: 330, h: 226, xr: [0, 20.5], yr: [-6, 0], xt: [5, 10, 15, 20], yt: [], dx: 0, xl: '', yl: '' }), en = x => max(-6, Math.log10(max(x, 1e-99))), sup = { 0: '1', '-2': '10⁻²', '-4': '10⁻⁴', '-6': '10⁻⁶' };
+      [0, -2, -4, -6].forEach(y => { const q = Q(0, y); f.line([q, [q[0] - 9, q[1]]], { w: 3 }).text(q[0] - 14, q[1], sup[y], { at: 1, size: 24 }); }); f.text(806, 36, 'Energy share of each SVD mode', { at: 0, size: 24 });
+      const dots = s => s.share.slice(0, 20).map((x, i) => [i + 1, x]).filter(q => q[1] > 1e-6); if (old) { const l = dots(old).map(q => Q(q[0], en(q[1]))); f.line(l, OLD); } dots(s).forEach(([i, x]) => f.dot(Q(i, en(x)), { c: i <= v.r ? BLUE : GRAY }));
+      f.line([Q(v.r + 0.5, -6), Q(v.r + 0.5, 0)], { c: BLUE, w: 2.5, dash: 'dash' }).text(Q(v.r + 0.5, 0)[0] + 10, Q(0, 0)[1] + 12, `r = ${v.r}`, { at: 0, size: 24, c: BLUE });
+      // eigenvalues
+      const O = [1385, 194], B = 112, on = l => { const h = hypot(...l), k = h > 1.2 ? 1.2 / h : 1; return [O[0] + B * k * l[0], O[1] - B * k * l[1]]; };
+      f.line([[O[0] - 140, O[1]], [O[0] + 140, O[1]]], { w: 2, c: GRAY }).line([[O[0], O[1] - 136], [O[0], O[1] + 136]], { w: 2, c: GRAY }).line(range(65, i => [O[0] + B * cos(i * PI / 32), O[1] + B * sin(i * PI / 32)]), { w: 3 }).text(O[0], 36, 'DMD eigenvalues λ', { size: 24 }).text(O[0] + 146, O[1], 'Re', { at: 0, size: 22 }).text(O[0] + 10, O[1] - 130, 'Im', { at: 0, size: 22 });
+      if (old) old.d.list.forEach(q => f.dot(on(q.l), { c: GRAY, w: 6 })); s.d.list.forEach((q, i) => f.dot(on(q.l), { c: ORANGE, w: DMD && i === j - 1 ? 14 : 8 }));
+      // the signal at one point
+      const P = f.axes({ x: 790, y: 408, w: 720, h: 190, xr: [0, SPAN_T], yr: [-1, 1], xt: range(7, i => i * 10), yt: [-1, 0, 1], dx: 0, dy: 0, xl: '', yl: '' }), clip = (t, y) => P(t, max(-1.15, min(1.15, y))), T = range(301, i => i * SPAN_T / 300);
+      f.text(1590, 626, 'tU/D', { at: 1, size: 24 }).text(806, 378, 'v′/U at the orange cross:', { at: 0, size: 24 }).text(1096, 378, 'flow', { at: 0, size: 24, c: GRAY }).text(1156, 378, 'snapshots', { at: 0, size: 24, c: BLUE }).text(1280, 378, 'DMD', { at: 0, size: 24, c: ORANGE });
+      const w = Z.St * 2 * PI, h = W.H.map(q => q[PLACE]), real = t => h.reduce((a, x, q) => a + x * (q % 2 ? sin : cos)((Math.floor(q / 2) + 1) * w * t), 0), says = d => { const u = range(d.r, i => d.U(i)[PLACE]); return t => d.at(t).reduce((a, x, i) => a + x * u[i], 0); }, fore = says(s.d);
+      if (s.end < SPAN_T) f.line([P(s.end, -1), P(s.end, 1)], { w: 2.5, dash: 'dash', c: BLUE }); f.line(T.map(t => P(t, real(t))), { c: '#b4bac2', w: 8 }); if (old) f.line(T.map(t => clip(t, says(old.d)(t))), OLD); f.line(T.map(t => clip(t, fore(t))), { c: ORANGE, w: 3.5 }); s.X.forEach((x, k) => { if (k * v.dt <= SPAN_T) f.dot(clip(k * v.dt, x[PLACE]), { c: BLUE, w: 3 }); }); f.line([P(v.t, -1), P(v.t, 1)], { c: RED, w: 3 });
+      const facts = (s, p, v) => { const q = mainOf(s), sum = s.share.slice(0, v.r).reduce((a, b) => a + b, 0); return [[`Energy in the first r modes`, `${fx(sum * 100, sum > 0.999 ? 2 : 1)}%`, BLUE], ['St from DMD', fx(abs(q.f), 4), ORANGE], ['Its growth rate, U/D', fx(q.grow, 4), ORANGE], ['Error now, SVD rebuilt', `${fx(p.miss[0] * 100, 1)}%`], ['Error now, DMD', p.miss[1] > 9.99 ? '> 999%' : `${fx(p.miss[1] * 100, 1)}%`]]; };
+      const xT = 790, yT = 684; rows(f, xT, yT, facts(s, p, v), v, old && facts(old, po, v.ref)); wrap(f, 1290, 700, ['The street itself:', `St = ${fx(Z.St, 3)}, a period`, `of ${fx(1 / Z.St, 2)} D/U`], { size: 24, c: GRAY });
+      // what a tap explains
+      const share = i => ({ title: `Singular value ${i}`, tex: tx`X=U\Sigma V^{\mathsf T},\qquad \frac{\sigma_{${i}}^2}{\sum_j\sigma_j^2}=${s.share[i - 1] > 1e-4 ? n4(s.share[i - 1]) : s.share[i - 1] < 1e-12 ? '0' : sci(s.share[i - 1])}`, say: i <= v.r ? 'The share of the fluctuation energy, summed over the points and the snapshots, that lies along this mode. It is kept.' : 'It lies beyond the rank r, so it is left out of the rebuilt field.' }), n4 = x => x.toFixed(4);
+      const value = q => ({ title: abs(q.f) < 1e-6 ? 'A real eigenvalue' : `An oscillation, St = ${fx(abs(q.f), 3)}`, tex: tx`\lambda=${n(q.l[0], 3)}${q.l[1] < 0 ? '-' : '+'}${n(abs(q.l[1]), 3)}\,i,\qquad |\lambda|=${n(hypot(...q.l), 4)}\\ St=\frac{\operatorname{Im}\ln\lambda}{2\pi\,\Delta t}=${n(q.f, 4)},\qquad \text{growth}=\frac{\ln|\lambda|}{\Delta t}=${n(q.grow, 4)}`, say: `Δt = ${fx(v.dt, 2)} D/U. Frequencies above 1/(2Δt) = ${fx(1 / (2 * v.dt), 2)} cannot be told from lower ones.` });
+      const best = () => ({ title: 'Rebuilt from r modes', tex: tx`\mathbf x_r(t)=\sum_{j=1}^{${min(v.r, v.m)}}\mathbf u_j\left(\mathbf u_j^{\mathsf T}\mathbf x(t)\right),\qquad \frac{\lVert\mathbf x_r-\mathbf x\rVert}{\lVert\mathbf x\rVert}=${n(p.miss[0], 3)}`, say: `This needs the flow at the time t. The error is taken from the flow without noise, over u and v at all points.` });
+      const step = () => ({ title: 'Dynamic mode decomposition', tex: tx`\tilde A=U_r^{\mathsf T}X_2V_r\Sigma_r^{-1},\qquad \mathbf x(t)\approx\sum_{j=1}^{${r}}b_j\,\boldsymbol\phi_j\,e^{\omega_jt},\quad \omega_j=\frac{\ln\lambda_j}{\Delta t}\\ \frac{\lVert\mathbf x_{\text{DMD}}-\mathbf x\rVert}{\lVert\mathbf x\rVert}=${n(p.miss[1], 3)}\ \text{at}\ t=${n(v.t, 1)}`, say: 'X₁ holds the snapshots 0 to m − 2 and X₂ the ones after them. U, Σ and V are from the SVD of X₁. All the snapshots fix the amplitudes b.' });
+      const mode = () => (DMD ? { ...value(q), title: `DMD mode ${j}` } : { title: `SVD mode ${js}`, tex: tx`\mathbf u_{${js}}=\frac{1}{\sigma_{${js}}}X\mathbf v_{${js}},\qquad \mathbf u_i^{\mathsf T}\mathbf u_j=\delta_{ij}`, say: 'A fixed shape of u and v. The modes are orthogonal, and each one can hold several frequencies. Drawn over its largest value, with a free sign.' });
+      const snap = (x, y) => { const i = max(0, min(Z.nx - 1, Math.round((x - X0) / D / Z.h))), q = max(0, min(Z.ny - 1, Z.ny - 1 - Math.round((y - Y[0]) / D / Z.h))), z = 2 * (q * Z.nx + i); if (hypot(i * Z.h - 1, q * Z.h - 2) <= 0.5) return { title: 'The cylinder', tex: tx`Re=\frac{UD}{\nu}=100`, say: 'The flow is laminar and two-dimensional at this Reynolds number.' }; return { title: `At x/D = ${fx(i * Z.h - 1, 2)}, y/D = ${fx(q * Z.h - 2, 2)}`, tex: tx`\mathbf x'(t)=\mathbf x(t)-\overline{\mathbf x},\qquad \frac{u'}{U}=${n(p.x[z], 3)},\qquad \frac{v'}{U}=${n(p.x[z + 1], 3)}`, say: `u and v at ${all.toLocaleString('en-US')} points make one column of X with ${(2 * all).toLocaleString('en-US')} rows. X has ${v.m} columns.` }; };
+      const table = [() => ({ title: 'Energy in the first r modes', tex: tx`\frac{\sum_{j=1}^{${v.r}}\sigma_j^2}{\sum_j\sigma_j^2}=${n4(s.share.slice(0, v.r).reduce((a, b) => a + b, 0))}`, say: 'Of the snapshots as they were taken, so noise counts too. No other r shapes hold more of it (Eckart and Young).' }), () => value(main), () => value(main), best, step];
+      f.tip = (x, y) => {
+        if (x >= X0 && x <= X0 + 10 * D) { const i = Y.findIndex(q => y >= q && y <= q + 4 * D); return i === 0 ? snap(x, y) : i === 1 ? (DMD ? step() : best()) : i === 2 ? mode() : null; }
+        if (x > xT - 10 && x < xT + 475 && y > yT - 22 && y < yT + 182) return table[max(0, min(4, Math.round((y - yT) / 40)))]();
+        if (y < 330 && x > 770 && x < 1160) { const i = max(1, min(20, s.share.length, Math.round((x - 790) / 330 * 20.5))); return { ...share(i), at: Q(i, en(s.share[i - 1])) }; }
+        if (y < 340 && x > 1220) { const near = s.d.list.reduce((a, b) => (hypot(on(b.l)[0] - x, on(b.l)[1] - y) < hypot(on(a.l)[0] - x, on(a.l)[1] - y) ? b : a)); return { ...value(near), at: on(near.l) }; }
+        if (y > 390 && y < 620 && x > 780 && x < 1520) { const t = max(0, min(SPAN_T, (x - 790) / 720 * SPAN_T)); return { title: `At tU/D = ${fx(t, 1)}`, tex: tx`\frac{v'}{U}=${n(real(t), 3)},\qquad \text{DMD: }${abs(fore(t)) > 99 ? tx`\text{far off}` : n(fore(t), 3)}`, say: t > s.end ? `DMD has seen nothing after ${fx(s.end, 1)} D/U. This is a forecast.` : 'Inside the snapshots. DMD is a fit here, not a forecast.', at: clip(t, fore(t)) }; }
+        return null;
+      };
+      terms(f, `cylinder at Re = 100, our own two-dimensional computation once the street repeats itself, kept as its mean and six harmonics. The mean is taken off.`);
+      return `${DMD ? `DMD gives St = ${fx(abs(main.f), 3)}; the street has ${fx(Z.St, 3)}.` : `${v.r} of ${v.m} modes hold ${fx(s.share.slice(0, v.r).reduce((a, b) => a + b, 0) * 100, 1)}% of the energy.`}${v.dt > 0.5 / Z.St ? ' With fewer than two snapshots a period the frequency is an alias.' : ''}${v.r % 2 && !v.noise && v.r < 12 ? ' An odd rank cuts a pair in two.' : ''}`;
+    }
+  });
+
+  /* ---------- the graduate course: a small physics-informed network ---------- */
+  const STEPS = 4000, EVERY = 20, nets = {}, LEARN = ['Equation', 'Data', 'Data and equation', 'Find Pe'], DATA_N = 8;
+  function taught(v) {                 // the training run of these values; it goes on as far as it is asked, and keeps every 20th step
+    const from = v.from, eq = from !== 'Data', data = from === 'Equation' ? [] : (r => range(v.nd, i => { const x = (i + 0.5) / v.nd; return [x, L.EXACT(x, v.Pe) + v.noise / 100 * r()]; }))(L.normal(v.seed * 31 + 5));
+    const key = [from, v.Pe, eq && v.N, v.W, v.seed, data.length && v.nd, data.length && v.noise].join('|'); let s = nets[key]; if (s) return s;
+    const old = Object.keys(nets); if (old.length > 7) delete nets[old[0]];
+    return (nets[key] = { data, eq, ...L.train({ W: v.W, N: v.N, Pe: v.Pe, lam: 10, seed: v.seed, steps: STEPS, every: EVERY, eq, data, find: from === 'Find Pe', guess: 1 }) });
+  }
+  const NET = { step: STEPS, from: 'Equation', Pe: 10, N: 40, W: 16, nd: DATA_N, noise: 0, seed: 1 };
+  add({
+    id: 'pinn', group: 'Playgrounds', name: 'A small PINN',
+    params: [num('step', 'Training step', 0, 0, STEPS, 20), { name: 'from', label: 'Learn from', v: 'Equation', of: LEARN }, num('Pe', 'Péclet number UL/k', 10, 1, 60, 1), num('N', 'Collocation points', 40, 4, 60, 1), num('W', 'Neurons in a layer', 16, 4, 24, 1),
+      num('nd', 'Measurements', DATA_N, 3, 20, 1), num('noise', 'Noise, % of the range', 0, 0, 20, 1), num('seed', 'Random start', 1, 1, 9, 1)],
+    play: {
+      about: 'Train a small network on the slide to solve a boundary-layer equation, from the equation, from data, or from both.', still: true, glide: ['step'],
+      carry(v, was) { const o = { ...v, step: EVERY * Math.round(v.step / EVERY) }; for (const k of ['N', 'W', 'nd', 'seed']) o[k] = Math.round(o[k]); if (was && was.step === v.step && Object.keys(NET).some(k => k !== 'step' && o[k] !== was[k])) o.step = 0; return o; },
+      runs: [
+        { name: 'Train', path: () => [{ set: { step: 0 }, s: 0 }, { set: { step: STEPS }, s: 12 }] },
+        { name: 'First 500 steps', path: () => [{ set: { step: 0 }, s: 0 }, { set: { step: 500 }, s: 8 }] }
+      ],
+      steps: [
+        { name: 'No data at all', ask: 'We give the network no solution values inside, only the equation and the two ends. What does it learn?', pick: ['Nothing', 'A straight line', 'The solution'], right: 2, from: { ...NET, step: 0 }, set: { ...NET }, vs: true, then: 'The solution, within 0.1%. The loss is the residual of the equation at 40 points plus the misfit at the two ends. No solution values are needed.' },
+        { name: 'A tiny loss', ask: 'With 6 collocation points and Pe = 20 the loss falls below 10⁻¹⁰, close to zero. Is the solution right?', pick: ['Yes, the loss is zero', 'No, it is far off'], right: 1, from: { ...NET, Pe: 20, step: 0, N: 6 }, set: { ...NET, Pe: 20, N: 6 }, then: 'It is far off. The equation holds at the 6 points and nowhere else: look at the residual between them. A small training loss does not prove a solution.' },
+        { name: 'A thin layer', ask: 'With 12 collocation points the network solves Pe = 10 within about 1%. What happens at Pe = 60 with the same points?', pick: ['Just as good', 'A bit worse', 'It fails'], right: 2, from: { ...NET, N: 12 }, set: { ...NET, N: 12, Pe: 60 }, vs: true, then: 'It fails. The layer is only about 1/60 thick, and the last point is 1/24 from the wall, so training never sees the layer. Put points where the solution changes fast.' },
+        { name: 'Few measurements', ask: 'Eight measurements, no equation. The curve must pass a layer that the last points barely see. How good is it?', pick: ['As good as before', 'Good only near the data'], right: 1, from: { ...NET, from: 'Data', step: 0 }, set: { ...NET, from: 'Data' }, then: 'Only near the data. Nothing tells the network what happens between the last point and the wall. Now choose Data and equation and train again.' },
+        { name: 'The inverse problem', ask: 'Now Pe is unknown too, first guess 1. Can eight exact measurements and the form of the equation find Pe = 10?', pick: ['Yes, within some percent', 'Only its sign', 'No'], right: 0, from: { ...NET, from: 'Find Pe', step: 0 }, set: { ...NET, from: 'Find Pe' }, then: 'Yes. Pe is one more number for the optimizer, learned with the weights. Add noise and start again to see how far the answer moves.' }
+      ],
+      lesson: [
+        { say: 'A flow carries heat along x and conduction spreads it: u′ = u″/Pe, with u = 0 and u = 1 at the ends. The exact solution, in gray, has a layer at the right end.', set: { ...NET, step: 0 } },
+        { say: 'The blue curve is a network with two layers of 16 neurons and random weights. It is smooth, so its derivatives in x are exact, by the chain rule.', set: { ...NET, step: 0, seed: 2 } },
+        { say: 'The loss adds the squared residual at the orange points and the misfit at the ends. 100 steps of Adam already bend the curve.', set: { ...NET, step: 100 } },
+        { say: 'After 4,000 steps the residual is small everywhere and the curve lies on the exact one. No solution values were given.', set: { ...NET } },
+        { say: 'Take away most of the points and the loss gets even smaller, but the solution gets worse. Always check between the points. Case A has 40 points, case B has 8.', from: { ...NET, Pe: 20 }, set: { ...NET, Pe: 20, N: 8 }, vs: true },
+        { say: 'With noisy data the equation acts as a filter. Case A fits the measurements alone, case B the measurements and the equation.', from: { ...NET, from: 'Data', noise: 10, nd: 12 }, set: { ...NET, from: 'Data and equation', noise: 10, nd: 12 }, vs: true }
+      ]
+    },
+    make(f, v) {
+      const run = taught(v), s = run.at(v.step), rv = v.ref, rold = rv && taught(rv), old = rold && rold.at(rv.step), xs = [...range(141, i => i * 0.8 / 140), ...range(101, i => 0.8 + i * 0.2 / 100).slice(1)], find = v.from === 'Find Pe';
+      const nu = (s, v) => 1 / (v.from === 'Find Pe' ? s.Pe : v.Pe), look = (s, v, run) => { const y = xs.map(s.u), k = nu(s, v), sum = run.data; return { y, r: y.map(q => q[1] - k * q[2]), err: y.reduce((a, q, i) => max(a, abs(q[0] - L.EXACT(xs[i], v.Pe))), 0), rms: sum.length ? sqrt(sum.reduce((a, [x, u]) => a + (s.u(x)[0] - u) ** 2, 0) / sum.length) : 0 }; };
+      const m = look(s, v, run), mo = old && look(old, rv, rold), X0 = 110, Wd = 800, hot = run.eq ? range(v.N, i => (i + 0.5) / v.N) : [];
+      // the solution
+      const P = f.axes({ x: X0, y: 75, w: Wd, h: 335, xr: [0, 1], yr: [-0.5, 1.25], xt: [0, 0.2, 0.4, 0.6, 0.8, 1], yt: [-0.5, 0, 0.5, 1], dx: 1, dy: 1, xl: 'x', yl: '' }), cl = (A, a, b) => (x, y) => A(x, max(a, min(b, y))), Pc = cl(P, -0.5, 1.25);
+      f.text(X0 + 20, 32, 'u(x):', { at: 0, size: 26 }).text(X0 + 90, 32, 'exact', { at: 0, size: 26, c: GRAY }).text(X0 + 170, 32, `network after ${v.step.toLocaleString('en-US')} steps`, { at: 0, size: 26, c: BLUE });
+      f.line([P(0, 0), P(1, 0)], { w: 1.5, c: '#c9ced4' }).line(xs.map(x => P(x, L.EXACT(x, v.Pe))), { c: '#b4bac2', w: 10 }); if (rv && rv.Pe !== v.Pe) f.line(xs.map(x => P(x, L.EXACT(x, rv.Pe))), { c: '#d5d9de', w: 6 });
+      if (mo) f.line(mo.y.map((q, i) => Pc(xs[i], q[0])), OLD); f.line(m.y.map((q, i) => Pc(xs[i], q[0])), { c: BLUE }); if (run.eq) f.dot(P(0, 0), { w: 10 }).dot(P(1, 1), { w: 10 });
+      run.data.forEach(([x, u]) => { const q = Pc(x, u); f.line([[q[0] - 9, q[1] - 9], [q[0] + 9, q[1] + 9]], { c: RED, w: 4 }).line([[q[0] - 9, q[1] + 9], [q[0] + 9, q[1] - 9]], { c: RED, w: 4 }); });
+      if (run.data.length) f.text(X0 + 560, 32, 'measurements', { at: 0, size: 26, c: RED });
+      // the residual
+      const big = max(...m.r.map(abs), ...(mo ? mo.r.map(abs) : []), 1e-6), far = f.reach(0, big * 1.02), R = f.axes({ x: X0, y: 530, w: Wd, h: 225, xr: [0, 1], yr: [-far, far], xt: [0, 0.2, 0.4, 0.6, 0.8, 1], yt: [], dx: 1, xl: 'x', yl: '', zero: true }), Rc = cl(R, -far, far);
+      const lab = x => (x >= 100 ? fx(x, 0) : x >= 1 ? +x.toPrecision(3) + '' : x >= 0.01 ? +x.toPrecision(2) + '' : pow(x)); [far, 0, -far].forEach(y => { const q = R(0, y); f.line([q, [q[0] - 9, q[1]]], { w: 3 }).text(q[0] - 14, q[1], y ? (y < 0 ? '−' : '') + lab(far) : '0', { at: 1, size: 22 }); });
+      f.text(X0 + 20, 494, `Residual u′ − u″/Pe${find ? ', with the Pe found so far' : ''}`, { at: 0, size: 26, c: GREEN }); if (hot.length) f.text(X0 + Wd, 494, 'collocation points', { at: 1, size: 26, c: ORANGE });
+      if (mo) f.line(mo.r.map((y, i) => Rc(xs[i], y)), OLD); f.line(m.r.map((y, i) => Rc(xs[i], y)), { c: GREEN }); hot.forEach(x => { const y = s.u(x); f.dot(Rc(x, y[1] - nu(s, v) * y[2]), { c: ORANGE, w: 6 }); });
+      // the loss along the training
+      const LO = -8, HI = 3, Q = f.axes({ x: 1070, y: 75, w: 430, h: 270, xr: [0, STEPS], yr: [LO, HI], xt: [0, 1000, 2000, 3000, 4000], yt: [], dx: 0, xl: '', yl: '' }), lg = y => max(LO, min(HI, Math.log10(max(y, 1e-99))));
+      const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹', up = k => (k < 0 ? '⁻' : '') + String(abs(k)).split('').map(d => SUP[+d]).join(''); function pow(x) { const e = Math.floor(Math.log10(x) + 1e-9); return `${fx(x / 10 ** e, 1)}·10${up(e)}`; }
+      [2, 0, -2, -4, -6, -8].forEach(k => { const q = Q(0, k); f.line([q, [q[0] - 9, q[1]]], { w: 3 }).text(q[0] - 14, q[1], k ? '10' + up(k) : '1', { at: 1, size: 24 }); }); f.text(1090, 32, 'Loss:', { at: 0, size: 26 }); let at = 1165;
+      const curve = (run, step, key, look) => { const l = range(Math.round(step / EVERY) + 1, i => Q(i * EVERY, lg(run.hist[i][key]))); f.line(l, look); }; if (rold) curve(rold, rv.step, 'sum', OLD);
+      [['eq', 'equation', GREEN, run.eq], ['ends', 'ends', K, run.eq], ['data', 'data', RED, run.data.length]].forEach(([k, name, c, on]) => { if (!on) return; f.text(at, 32, name, { at: 0, size: 26, c }); at += name === 'equation' ? 118 : 75; if (v.step) curve(run, v.step, k, { c, w: 3 }); });
+      const small = x => (x >= 0.01 ? fx(x, x < 1 ? 3 : 2) : pow(max(x, 1e-40)));
+      const facts = (s, m, v, run) => [['Largest error in u', m.err < 0.0005 ? '< 0.001' : fx(m.err, 3), BLUE], ['Loss', small(s.sum)], ['Residual, mean square', run.eq ? small(s.eq) : 'not used', GREEN], ['Misfit to the data, rms', run.data.length ? fx(m.rms, 3) : '–', RED], ['Pe', v.from === 'Find Pe' ? fx(s.Pe, 2) : v.from === 'Data' ? 'not used' : fx(v.Pe, 0)], ['Unknowns', String(run.count)]];
+      rows(f, 1040, 472, facts(s, m, v, run), v, old && facts(old, mo, rv, rold)); if (find) f.text(1040, 712, `The measurements were made with Pe = ${fx(v.Pe, 0)}.`, { at: 0, size: 24, c: GRAY });
+      const stuck = v.step === STEPS && v.from === 'Equation' && m.err > 0.1; if (stuck) wrap(f, 1040, 762, s.eq < 1e-3 && s.ends < 1e-3 ? ['A small loss, and still far from the solution:', 'the equation fails between the points.'] : ['Training has not found the thin layer. Try another', 'random start, or more neurons.'], { size: 24, c: RED });
+      // what a tap explains
+      const line = x => { const [u, u1, u2] = s.u(x), e = L.EXACT(x, v.Pe); return { title: `At x = ${fx(x, 2)}`, tex: tx`u_\theta=${n(u, 3)},\qquad u=\frac{e^{Pe\,x}-1}{e^{Pe}-1}=${n(e, 3)}\\ u_\theta'=${n(u1, 2)},\qquad u_\theta''=${n(u2, 2)}`, say: 'The exact solution is known here, so we can check the network. In a real problem only the residual is at hand.', at: Pc(x, u) }; };
+      const rest = x => { const [, u1, u2] = s.u(x), k = nu(s, v); return { title: `Residual at x = ${fx(x, 2)}`, tex: tx`r(x)=u_\theta'-\frac{1}{Pe}u_\theta''=${n(u1, 3)}-\frac{${n(u2, 3)}}{${n(1 / k, 1)}}=${n(u1 - k * u2, 4)}`, say: run.eq ? `Training sees r only at the ${v.N} orange points.` : 'Training on data alone never looks at r. It is drawn to show how far the curve is from the equation.', at: Rc(x, u1 - k * u2) }; };
+      const parts = run.data.length ? (run.eq ? tx`\mathcal L=\frac1N\sum_{i=1}^{N}r(x_i)^2+10\left[u_\theta(0)^2+(u_\theta(1)-1)^2+\frac1M\sum_{k=1}^{M}(u_\theta(x_k)-d_k)^2\right]` : tx`\mathcal L=\frac{10}{M}\sum_{k=1}^{M}\left(u_\theta(x_k)-d_k\right)^2`) : tx`\mathcal L=\frac1N\sum_{i=1}^{N}r(x_i)^2+10\left[u_\theta(0)^2+(u_\theta(1)-1)^2\right]`;
+      const texsci = x => (x < 1e-40 ? '0' : x >= 0.01 && x < 1000 ? n(x, 3) : sci(x)), lossTip = i => { const h = run.hist[i]; return { title: `Loss at step ${(i * EVERY).toLocaleString('en-US')}`, tex: parts + tx`\\ =${run.eq ? tx`${texsci(h.eq)}+10\left(${texsci(h.ends)}${run.data.length ? '+' + texsci(h.data) : ''}\right)` : tx`10\times${texsci(h.data)}`}=${texsci(h.sum)}`, say: `${run.eq ? `N = ${v.N} collocation points${run.data.length ? `, M = ${v.nd} measurements` : ''}` : `M = ${v.nd} measurements`}. The weight 10 is a choice, and it matters. Adam, step size from 0.01 down to 0.0005.` }; }, now = Math.round(v.step / EVERY);
+      const table = [() => ({ title: 'Largest error in u', tex: tx`\max_{0\le x\le1}\left|u_\theta(x)-\frac{e^{Pe\,x}-1}{e^{Pe}-1}\right|=${n(m.err, 4)}`, say: 'Against the exact solution. Training never uses it.' }), () => lossTip(now), () => ({ title: 'Mean square residual', tex: tx`\frac1N\sum_{i=1}^{N}\left(u_\theta'(x_i)-\frac{u_\theta''(x_i)}{Pe}\right)^2=${run.eq ? texsci(s.eq) : tx`\text{not used}`}`, say: 'Only at the collocation points. Compare it with the green curve between them.' }), () => ({ title: 'Misfit to the measurements', tex: run.data.length ? tx`\sqrt{\frac1M\sum_{k=1}^{M}\left(u_\theta(x_k)-d_k\right)^2}=${n(m.rms, 4)}` : tx`M=0`, say: run.data.length ? 'With noisy data a misfit well below the noise means that the network fits the noise.' : 'This network has no measurements. Choose Data to give it some.' }),
+        () => ({ title: 'Péclet number', tex: tx`Pe=\frac{UL}{k}${find ? tx`,\qquad Pe_\theta=e^{\theta_{Pe}}=${n(s.Pe, 3)}` : `=${n(v.Pe, 0)}`}`, say: find ? 'Its logarithm is trained with the weights, so it stays positive. The first guess is 1.' : 'Carrying over spreading; k is the diffusivity. The layer at the right end is about 1/Pe thick.' }), () => ({ title: 'The network', tex: tx`u_\theta(x)=\mathbf w_3^{\mathsf T}\tanh\!\left(\mathbf W_2\tanh(\mathbf w_1\hat x+\mathbf b_1)+\mathbf b_2\right)+b_3,\quad\hat x=2x-1\\ 2W+(W^2+W)+(W+1)${find ? '+1' : ''}=${run.count}\qquad(W=${v.W})`, say: 'Trained here in the browser. The derivatives in x and the gradient of the loss follow from the chain rule.' })];
+      f.tip = (x, y) => {
+        if (x > 1025 && y > 450 && y < 692) return table[max(0, min(5, Math.round((y - 472) / 40)))](); const X = max(0, min(1, (x - X0) / Wd)); if (x > X0 - 10 && x < X0 + Wd + 10) { if (y > 60 && y < 420) return line(X); if (y > 515 && y < 765) return rest(X); }
+        if (x > 1060 && x < 1510 && y > 60 && y < 350) return lossTip(max(0, min(now, Math.round((x - 1070) / 430 * STEPS / EVERY)))); return null;
+      };
+      terms(f, 'one-dimensional steady advection and diffusion with constant coefficients; u is scaled. A network this small only shows the idea.');
+      return `${v.step ? `Largest error ${m.err < 0.0005 ? 'below 0.001' : fx(m.err, 3)} after ${v.step.toLocaleString('en-US')} steps.` : 'Not trained yet. Press Train.'}${find ? ` Pe = ${fx(s.Pe, 2)} so far.` : ''}${stuck ? ' Look at the residual between the points.' : ''}`;
+    }
+  });
+
+  A.plays = { lowSpeed, limits, state, duct, burst, gasAt, carried, wing, layer, shaped, START, moment, critical, wake, learned, taught };
 })(typeof window !== 'undefined' ? window : globalThis);

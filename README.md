@@ -21,11 +21,13 @@ page: no server, no account, no build step, and nothing you write leaves your co
   **supersonic wind tunnel** (start-up, second throat, swallowed shock), a **shock tube** (x–t diagram,
   reflection),
   a **finite wing** (aspect ratio, taper, wake, induced drag), a
-  **boundary layer** (transition, trips, separation) and a **panel method** (drag an airfoil into shape, see its Cp). Move the sliders or press **Start up**.
+  **boundary layer** (transition, trips, separation) and a **panel method** (drag an airfoil into shape, see its Cp).
+  For a graduate course in data-driven methods: **SVD and DMD** of a cylinder wake (rank, noise, aliasing, forecast; the
+  wake in `js/wake.js` was computed for this app) and a **small PINN** that trains on the slide (`js/learn.js`). Move the sliders or press **Start up**.
   **Tutorial** walks through the idea step by step. **Ask the class** puts a question, takes their guess and then shows the
   answer. **Compare** keeps case A in gray while you change case B. **Tap to explain** gives the equation with its numbers
   at any point, and can keep it on the slide. Write over them, and export what you see.
-  Each states its model on the slide. `#lowspeed`, `#supersonic`, `#shocktube`, `#finitewing`, `#boundarylayer` or `#panelmethod` after the address opens one directly.
+  Each states its model on the slide. `#lowspeed`, `#supersonic`, `#shocktube`, `#finitewing`, `#boundarylayer`, `#panelmethod`, `#wake` or `#pinn` after the address opens one directly.
 - Equations: type LaTeX, or pick from a list for aerodynamics (conservation laws, thin airfoil theory, finite wings,
   boundary layers, isentropic flow, shocks). They stay sharp at any size and in the PDF. Tap **Edit** on a selected one
   to change it. `align`, `\bm`, `\mathcal`, `\overline` and most of amsmath work; packages and `\ref` do not.
