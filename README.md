@@ -1,6 +1,6 @@
 # Slide Writer
 
-Write and draw on blank slides in the browser, then export them as a PDF. It is a static
+Write and draw on blank slides, or on the pages of a PDF, in the browser, then export them as a PDF. It is a static
 page: no server, no account, no build step, and nothing you write leaves your computer.
 
 ## What it does
@@ -19,9 +19,12 @@ page: no server, no account, no build step, and nothing you write leaves your co
 - Select marks by drawing a loop around them, then move, resize, turn, recolor, duplicate, copy,
   cut or delete them.
 - Two quick taps with a stylus switch to the eraser and back.
+- Write on your own slides: **Open** a PDF, such as a Beamer deck, and its pages become slides. Add empty
+  slides between them for derivations. The export lays your writing over the original pages, so their text
+  stays sharp and searchable. If no page was removed, moved or repeated, links and the outline stay too.
 - As many slides as you need, on blank, ruled or grid paper.
-- Export all slides, or one, as a vector PDF.
-- The board is saved in the browser as you write. **Save copy** downloads it as a file that
+- Export all slides, or one, as a vector PDF. Pages of a protected PDF go in as pictures.
+- The board is saved in the browser as you write. **Save copy** downloads it, with its PDF, as a file that
   **Open** can read on any computer.
 
 ## Shortcuts
@@ -60,4 +63,5 @@ For a private repository this needs a paid GitHub plan, and the published page i
 ## Credits
 
 The idea and the shape recognition (`js/ink-shapes.js`, MIT License) come from Sabit Ekin's
-[ml-to-genai](https://github.com/sabit-ekin/ml-to-genai) course site. See `THIRD-PARTY.md`.
+[ml-to-genai](https://github.com/sabit-ekin/ml-to-genai) course site. PDF pages are shown by Mozilla's pdf.js and
+exported with pdf-lib, both in `vendor/` and loaded only when a PDF is opened. See `THIRD-PARTY.md`.

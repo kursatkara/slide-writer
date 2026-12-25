@@ -1,12 +1,13 @@
-/* Writes slides as a vector PDF, with no library.
-   A page is a list of drawing operations, the same ones the screen uses (see slideOps in app.js):
+/* Writes slides as a vector PDF, with no library. Slides from an opened PDF keep their original page, with the writing laid
+   over it: that part uses pdf-lib, loaded when it is needed.
+   A page is { ops, w, h, k }: its size in slide units, k = points per unit, and drawing operations, the same ones the
+   screen uses (see slideOps in app.js):
      { d: [['M',x,y], ['L',x,y], ['C',x1,y1,x2,y2,x,y], ['Z']], w, stroke, fill, alpha, multiply, dash: [on, off, start], grain }
      { text: [lines], x, y, a, size, color }
      { pic: name, x, y, W, H, a }                      a = angle around x, y
-   in slide units: 1600 x 900, y pointing down. */
+   in slide units, y pointing down. An empty slide is 1600 x 900 units at 0.6, or 960 x 540 pt, the usual 16:9 size. */
 (function () {
   'use strict';
-  const W = 1600, H = 900, K = 0.6;            // 0.6 pt per unit: a 960 x 540 pt page, the usual 16:9 slide size
   const enc = new TextEncoder();
   const n = v => String(+v.toFixed(2));
   const rgb = hex => [1, 3, 5].map(i => n(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' ');
@@ -81,11 +82,11 @@
     return image(w, width, height, data, clear && a);
   }
   // The pencil's paper grain in one color, as a pattern that repeats over the page. A grain pixel is half a unit, as on the screen.
-  async function lead(w, color, alpha, size) {
+  async function lead(w, color, alpha, size, k, h) {
     const col = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)), data = new Uint8Array(size * size * 3), s = size / 2;
     for (let i = 0; i < size * size; i++) data.set(col, i * 3);
     const img = await image(w, size, size, data, alpha), id = w.id();
-    await w.stream(id, `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 ${s} ${s}] /XStep ${s} /YStep ${s} /Matrix [${K} 0 0 ${-K} 0 ${H * K}] /Resources << /XObject << /G ${img} 0 R >> >>`, enc.encode(`q ${s} 0 0 ${-s} 0 ${s} cm /G Do Q`));
+    await w.stream(id, `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 ${s} ${s}] /XStep ${s} /YStep ${s} /Matrix [${k} 0 0 ${-k} 0 ${h * k}] /Resources << /XObject << /G ${img} 0 R >> >>`, enc.encode(`q ${s} 0 0 ${-s} 0 ${s} cm /G Do Q`));
     return id;
   }
 
@@ -111,13 +112,13 @@
     const w = new Writer();
     w.put('%PDF-1.7\n'); w.put(new Uint8Array([37, 226, 227, 207, 211, 10]));
     const root = w.id(), tree = w.id(), info = w.id(), helv = w.id(), kids = [], leads = {}, pics = {};
-    for (const ops of pages) {
+    for (const { ops, w: W, h: H, k: K } of pages) {
       const page = w.id(), content = w.id(), imgs = new Set(), pats = new Set();
-      const c = [`${K} 0 0 ${-K} 0 ${H * K} cm`, '1 J 1 j'];
+      const c = [`${K} 0 0 ${-K} 0 ${n(H * K)} cm`, '1 J 1 j'];
       for (const o of ops) {
         if (o.d) {
           let pat = '';
-          if (o.grain) { const col = o.fill || o.stroke, key = col + o.grain; leads[key] = leads[key] || await lead(w, col, grain(o.grain), grainSize); pats.add(leads[key]); pat = 'P' + leads[key]; }
+          if (o.grain) { const col = o.fill || o.stroke, key = [col, o.grain, K, H].join(); leads[key] = leads[key] || await lead(w, col, grain(o.grain), grainSize, K, H); pats.add(leads[key]); pat = 'P' + leads[key]; }
           c.push(pathOp(o, pat)); continue;
         }
         const cos = Math.cos(o.a || 0), sin = Math.sin(o.a || 0), at = `q ${cos.toFixed(6)} ${sin.toFixed(6)} ${(-sin).toFixed(6)} ${cos.toFixed(6)} ${n(o.x)} ${n(o.y)} cm`;
@@ -133,7 +134,7 @@
         c.push('ET', 'Q');
       }
       await w.stream(content, '', enc.encode(c.join('\n')));
-      w.obj(page, `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${W * K} ${H * K}] /Contents ${content} 0 R /Resources << /Font << /F1 ${helv} 0 R >> ` +
+      w.obj(page, `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${n(W * K)} ${n(H * K)}] /Contents ${content} 0 R /Resources << /Font << /F1 ${helv} 0 R >> ` +
         '/ExtGState << /Mul << /BM /Multiply >> /Tint << /ca 0.15 >> >> ' +
         `/XObject << ${[...imgs].map(i => `/Im${i} ${i} 0 R`).join(' ')} >> /Pattern << ${[...pats].map(i => `/P${i} ${i} 0 R`).join(' ')} >> >> >>`);
       kids.push(page);
@@ -144,5 +145,46 @@
     w.obj(info, `<< /Title ${utf16(title)} /Producer (Slide Writer) >>`);
     return w.end(root, info);
   }
-  window.SlidePdf = { make };
+
+  /* The writing over the pages of the PDFs it was written on. pages also carry src and page (from 1) where they come from a
+     PDF; files = { src: bytes }. A PDF whose pages are all there, in order, is kept whole, with its outline and links. */
+  async function over(job, files) {
+    const lib = await import('../vendor/pdf-lib.min.js'), { PDFDocument, PDFName, PDFArray, PDFDict } = lib, name = s => PDFName.of(s), { pages } = job;
+    const marks = await PDFDocument.load(await (await make(job)).arrayBuffer()), from = {};
+    for (const src of new Set(pages.map(p => p.src).filter(Boolean))) from[src] = await PDFDocument.load(files[src], { updateMetadata: false });
+    const ids = Object.keys(from), nums = pages.filter(p => p.src).map(p => p.page), keep = ids.length === 1 && from[ids[0]].getPageCount() === nums.length && nums.every((x, i) => x === i + 1);
+    let out, at;
+    if (keep) {
+      out = from[ids[0]]; at = out.getPages(); at = pages.map(p => (p.src ? at[p.page - 1] : null));
+      pages.forEach((p, i) => { if (!p.src) at[i] = out.insertPage(i, [p.w * p.k, p.h * p.k]); });
+    } else {
+      out = await PDFDocument.create(); at = []; out.setTitle(job.title);
+      for (const id of ids) {
+        // Links to other pages would bring those pages along, also ones that are left out.
+        from[id].getPages().forEach(({ node }) => {
+          node.delete(name('B')); const l = node.lookup(name('Annots')); if (!(l instanceof PDFArray)) return;
+          for (let i = l.size() - 1; i >= 0; i--) {
+            const a = l.lookup(i), act = a instanceof PDFDict && a.lookup(name('A'));
+            if (!(a instanceof PDFDict) || a.has(name('Dest')) || a.has(name('Parent')) || a.has(name('Popup')) || (act instanceof PDFDict && act.get(name('S')) !== name('URI'))) l.remove(i); else a.delete(name('P'));
+          }
+        });
+        let left = pages.map((p, i) => i).filter(i => pages[i].src === id);
+        while (left.length) {          // a page that is used twice is copied in a second round
+          const seen = new Set(), now = left.filter(i => !seen.has(pages[i].page) && seen.add(pages[i].page)); left = left.filter(i => !now.includes(i));
+          (await out.copyPages(from[id], now.map(i => pages[i].page - 1))).forEach((q, i) => { at[now[i]] = q; });
+        }
+      }
+      pages.forEach((p, i) => { if (at[i]) out.addPage(at[i]); else at[i] = out.addPage([p.w * p.k, p.h * p.k]); });
+    }
+    const used = pages.map((p, i) => i).filter(i => pages[i].ops.length), forms = used.length ? await out.embedPdf(marks, used) : [];
+    used.forEach((i, j) => {
+      const page = at[i], m = page.getMediaBox(), c = page.getCropBox(), x0 = Math.max(m.x, c.x), y0 = Math.max(m.y, c.y), x1 = Math.min(m.x + m.width, c.x + c.width), y1 = Math.min(m.y + m.height, c.y + c.height);
+      const turn = ((page.getRotation().angle % 360) + 360) % 360, side = turn % 180 ? y1 - y0 : x1 - x0, s = side / (pages[i].w * pages[i].k);
+      // from the page as it is seen, origin at the lower left, to the page's own axes
+      const t = { 0: [s, 0, 0, s, x0, y0], 90: [0, s, -s, 0, x1, y0], 180: [-s, 0, 0, -s, x1, y1], 270: [0, -s, s, 0, x0, y1] }[turn] || [s, 0, 0, s, x0, y0];
+      page.pushOperators(lib.pushGraphicsState(), lib.concatTransformationMatrix(...t), lib.drawObject(page.node.newXObject('Writing', forms[j].ref)), lib.popGraphicsState());
+    });
+    return new Blob([await out.save()], { type: 'application/pdf' });
+  }
+  window.SlidePdf = { make: (job, files) => (job.pages.some(p => p.src) ? over(job, files) : make(job)) };
 })();

@@ -7,15 +7,19 @@
      { t: 'text',  color, size, x, y, a?, text }     a = angle around x, y
      { t: 'pic',   src, x, y, w, h, a? }             src = the name of a stored picture
    Items with the same grp are picked, moved and copied together. Closed ink with fill is tinted inside.
+   A slide is { id, paper, items }. One from an opened PDF also has pdf: { src, page } and size: [width, height, points per
+   unit]; it fits in 1600 x 900 units, so lines look as thick as on an empty slide.
    The board is never changed in place. Each edit makes a new one, so undo only has to keep the old ones. */
 (function () {
   'use strict';
-  const W = 1600, H = 900, S = window.InkShapes, $ = id => document.getElementById(id);
+  const FULL = [1600, 900, 0.6], S = window.InkShapes, $ = id => document.getElementById(id);
   const { abs, hypot, max, min } = Math;
   const FONT = size => `${size}px Helvetica, Arial, "Liberation Sans", sans-serif`;
   const base = $('base'), live = $('live'), slideEl = $('slide');
   const uid = () => Math.random().toString(36).slice(2, 10);
-  const newSlide = paper => ({ id: uid(), paper: paper || 'blank', items: [] });
+  const newSlide = (paper, size) => ({ id: uid(), paper: paper || 'blank', ...(size ? { size } : {}), items: [] });
+  const sizeOfSlide = s => s.size || FULL;
+  let W = FULL[0], H = FULL[1];        // the size of the slide on the screen, see measure()
   const newDoc = () => ({ title: 'Untitled board', slides: [newSlide()] });
 
   let doc = newDoc(), cur = 0, sel = new Set(), undo = [], redo = [], canSave = true;
@@ -165,11 +169,11 @@
     : [{ text: it.text.split('\n'), x: it.x, y: it.y, a: it.a || 0, size: it.size, color: it.color }]);
   const PAPER = {
     blank: () => [],
-    ruled: () => Array.from({ length: 14 }, (_, i) => ({ d: [['M', 0, 90 + i * 56], ['L', W, 90 + i * 56]], w: 1.2, stroke: '#cfdde8' })),
-    grid: () => [...Array.from({ length: 39 }, (_, i) => [['M', (i + 1) * 40, 0], ['L', (i + 1) * 40, H]]), ...Array.from({ length: 22 }, (_, i) => [['M', 0, (i + 1) * 40], ['L', W, (i + 1) * 40]])]
+    ruled: (W, H) => Array.from({ length: Math.ceil((H - 90) / 56 - 0.5) }, (_, i) => ({ d: [['M', 0, 90 + i * 56], ['L', W, 90 + i * 56]], w: 1.2, stroke: '#cfdde8' })),
+    grid: (W, H) => [...Array.from({ length: Math.ceil(W / 40) - 1 }, (_, i) => [['M', (i + 1) * 40, 0], ['L', (i + 1) * 40, H]]), ...Array.from({ length: Math.ceil(H / 40) - 1 }, (_, i) => [['M', 0, (i + 1) * 40], ['L', W, (i + 1) * 40]])]
       .map(d => ({ d, w: 1, stroke: '#d5e3dd' }))
   };
-  const slideOps = s => [...PAPER[s.paper](), ...s.items.flatMap(itemOps)];
+  const slideOps = s => [...(s.pdf ? [] : PAPER[s.paper](...sizeOfSlide(s))), ...s.items.flatMap(itemOps)];
 
   function paint(c, ops) {
     c.lineCap = c.lineJoin = 'round';
@@ -267,12 +271,12 @@
     to.push({ doc, cur }); sel = new Set(); show(s.doc, s.cur);
   }
   function go(i) { endText(); tapped = null; if (g) stop(true); if (i < 0 || i >= doc.slides.length) return; cur = i; sel = new Set(); refresh(); }
-  function addSlide() { endText(); sel = new Set(); const s = doc.slides.slice(); s.splice(cur + 1, 0, newSlide(slide().paper)); commit({ ...doc, slides: s }, cur + 1); }
+  function addSlide() { endText(); sel = new Set(); const s = doc.slides.slice(); s.splice(cur + 1, 0, newSlide(slide().paper, slide().size)); commit({ ...doc, slides: s }, cur + 1); }
   function copySlide() { endText(); const s = doc.slides.slice(); s.splice(cur + 1, 0, { ...slide(), id: uid() }); sel = new Set(); commit({ ...doc, slides: s }, cur + 1); }
   function moveSlide(d) { endText(); const s = doc.slides.slice(), j = cur + d; if (j < 0 || j >= s.length) return; [s[cur], s[j]] = [s[j], s[cur]]; commit({ ...doc, slides: s }, j); }
   function deleteSlide() {
     endText(); sel = new Set(); const s = doc.slides.filter((_, i) => i !== cur);
-    commit({ ...doc, slides: s.length ? s : [newSlide(slide().paper)] }); toast('Slide deleted');
+    commit({ ...doc, slides: s.length ? s : [newSlide(slide().paper, slide().size)] }); toast('Slide deleted');
   }
   function regroup(grp) { commit(changePicked(i => { const o = { ...i }; delete o.grp; if (grp) o.grp = grp; return o; })); }
   function trash() {
@@ -285,7 +289,9 @@
 
   /* ---------- the screen ---------- */
   let px = 1;                          // CSS pixels per slide unit
+  const measure = () => { const [w, h] = sizeOfSlide(slide()), same = w === W && h === H; W = w; H = h; return same; };
   function fit() {
+    measure();
     const r = $('stage').getBoundingClientRect(), gap = document.body.classList.contains('full') ? 0 : r.width < 700 ? 8 : 22;
     px = max(0.05, min((r.width - 2 * gap) / W, (r.height - 2 * gap) / H));
     const q = window.devicePixelRatio || 1;
@@ -294,7 +300,7 @@
     for (const c of [base, live]) { c.width = Math.round(W * px * q); c.height = Math.round(H * px * q); }
     drawBase(); drawLive(); if (ed) placeText();
   }
-  function start(cv, fill) {
+  function start(cv, fill, W = FULL[0], H = FULL[1]) {
     const c = cv.getContext('2d'); c.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
     if (fill) { c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); } else c.clearRect(0, 0, W, H);
     return c;
@@ -305,7 +311,11 @@
     const s = slide(), hide = ed && ed.item, was = painted;
     if (was && !hide && was.id === s.id && was.paper === s.paper && was.items.length <= s.items.length && was.items.every((x, i) => x === s.items[i])) {
       const c = base.getContext('2d'); s.items.slice(was.items.length).forEach(i => paint(c, itemOps(i)));
-    } else paint(start(base, true), slideOps(hide ? { ...s, items: s.items.filter(i => i !== hide) } : s));
+    } else {
+      const c = start(base, true, W, H), im = s.pdf && pageOf(s.pdf, base.width); if (im) c.drawImage(im, 0, 0, W, H);
+      paint(c, slideOps(hide ? { ...s, items: s.items.filter(i => i !== hide) } : s));
+      if (s.pdf) $('wait').textContent = im ? '' : im === null ? 'This page could not be shown. Open the PDF again.' : 'Reading the page…'; else $('wait').textContent = '';
+    }
     painted = hide ? null : s;
   }
   const one = () => { const p = picked(); return p.length === 1 && p[0].t === 'shape' ? p[0] : null; };
@@ -320,7 +330,7 @@
   }
   let laser = [], laserOn = false, hover = null;
   function drawLive() {
-    const c = start(live);
+    const c = start(live, false, W, H);
     live.classList.toggle('mul', !!(g && g.item && g.item.hl));
     if (g && g.item) paint(c, itemOps(g.item));
     if (sel.size && !ed && !(g && g.bare)) {
@@ -426,7 +436,7 @@
     $('bTrash').title = sel.size ? 'Delete selection (Delete)' : 'Clear slide';
     $('count').textContent = `${cur + 1} / ${doc.slides.length}`;
     $('bPrev').disabled = !cur; $('bNext').disabled = cur === doc.slides.length - 1;
-    $('paper').value = slide().paper;
+    $('paper').value = slide().paper; $('paper').disabled = !!slide().pdf;
     if (document.activeElement !== $('title')) $('title').value = doc.title;
     document.title = `${doc.title} · Slide Writer`;
     refreshPop(); refreshSel();
@@ -448,16 +458,21 @@
   // Small pictures of the slides. A slide object that has not changed keeps its picture.
   const thumbs = new Map();
   let shown = '';
+  const seen = new IntersectionObserver(l => { l.forEach(e => { for (const t of thumbs.values()) if (t.b === e.target) { t.near = e.isIntersecting; if (t.near && t.bare) paintThumb(t); } }); }, { rootMargin: '300px' });
+  function paintThumb(t) {             // a PDF page is only read for a picture that is in view
+    const s = t.s, [w, h] = sizeOfSlide(s), c = start(t.cv, true, w, h), im = s.pdf && (t.near || t.small ? pageOf(s.pdf, t.cv.width, true) : undefined);
+    t.bare = !!s.pdf && !im; if (im) { c.drawImage(im, 0, 0, w, h); t.small = true; } paint(c, slideOps(s));
+  }
   function refreshThumbs() {
     const ids = new Set(doc.slides.map(s => s.id));
-    for (const id of thumbs.keys()) if (!ids.has(id)) thumbs.delete(id);
+    for (const [id, t] of thumbs) if (!ids.has(id)) { seen.unobserve(t.b); thumbs.delete(id); }
     doc.slides.forEach(s => {
       let t = thumbs.get(s.id);
       if (!t) {
         t = { li: document.createElement('li'), n: make('span', 'th-n'), b: make('button', 'th', '', () => go(doc.slides.findIndex(x => x.id === s.id))), cv: document.createElement('canvas') };
-        t.cv.width = 320; t.cv.height = 180; t.b.append(t.cv); t.li.append(t.n, t.b); thumbs.set(s.id, t);
+        const [w, h] = sizeOfSlide(s); t.cv.width = Math.round(320 * w / 1600); t.cv.height = Math.round(320 * h / 1600); if (s.size) t.b.style.aspectRatio = `${w} / ${h}`; seen.observe(t.b); t.b.append(t.cv); t.li.append(t.n, t.b); thumbs.set(s.id, t);
       }
-      if (t.s !== s) { t.s = s; paint(start(t.cv, true), slideOps(s)); }
+      if (t.s !== s) { t.s = s; paintThumb(t); }
     });
     const key = doc.slides.map(s => s.id).join() + '|' + cur;
     if (key === shown) return;
@@ -476,7 +491,8 @@
   }
   function refresh() {
     const has = new Set(slide().items.map(i => i.id)); sel = new Set([...sel].filter(i => has.has(i)));
-    drawBase(); drawLive(); refreshBar(); if (!g) refreshThumbs();
+    if (measure()) { drawBase(); drawLive(); } else fit();
+    refreshBar(); if (!g) refreshThumbs();
   }
 
   /* ---------- pointer ---------- */
@@ -773,7 +789,75 @@
     const c = at || [W / 2, H / 2], it = { id: uid(), t: 'pic', src: id, x: max(0, min(W - w, c[0] - w / 2)), y: max(0, min(H - h, c[1] - h / 2)), w, h };
     sel = new Set([it.id]); editItems([...slide().items, it]);
   }
-  const tidyPics = async () => { const used = new Set(doc.slides.flatMap(s => s.items.map(i => i.src))); for (const id of await shelf('readonly', s => s.getAllKeys())) if (!used.has(id) && !pics.has(id)) await shelf('readwrite', s => s.delete(id)); };
+  const tidyPics = async () => { const used = new Set(doc.slides.flatMap(s => [...s.items.map(i => i.src), ...(s.pdf ? [s.pdf.src] : [])])); for (const id of await shelf('readonly', s => s.getAllKeys())) if (!used.has(id) && !pics.has(id) && !books.has(id)) await shelf('readwrite', s => s.delete(id)); };
+
+  /* ---------- pages of a PDF ---------- */
+  // The file is stored next to the pictures. Its pages are drawn by pdf.js, loaded with the first PDF, one at a time and at the
+  // size they are shown. An iPad gives a page little memory for canvases, so only the last few large ones are kept.
+  const books = new Map();             // name -> a promise of { bytes, pdf }
+  const drawn = new Map(), queue = []; // drawn: 'name page size' -> canvas, or null when it failed
+  const ROOM = 6;
+  let reader = null, busy = false;
+  async function readPdf(bytes) {
+    reader = reader || import('../vendor/pdf.min.js').then(m => { m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.js', document.baseURI).href; return m; });
+    try { await reader; } catch (e) { reader = null; throw e; }
+    return (await reader).getDocument({ data: new Uint8Array(bytes.slice(0)), isEvalSupported: false, standardFontDataUrl: new URL('vendor/standard_fonts/', document.baseURI).href }).promise;
+  }
+  function bookOf(id) {
+    if (!books.has(id)) books.set(id, shelf('readonly', s => s.get(id)).then(async v => { if (!v) throw new Error('not stored'); return { bytes: v.bytes, pdf: await readPdf(v.bytes) }; }));
+    return books.get(id);
+  }
+  async function renderPage({ src, page }, width) {
+    const p = await (await bookOf(src)).pdf.getPage(page), one = p.getViewport({ scale: 1 }), viewport = p.getViewport({ scale: width / one.width }), cv = document.createElement('canvas');
+    cv.width = Math.round(viewport.width); cv.height = Math.round(viewport.height);
+    await p.render({ canvasContext: cv.getContext('2d'), viewport }).promise; p.cleanup(); return cv;
+  }
+  // The picture of a page about this many pixels wide: a canvas, null when it cannot be read, or undefined while it is drawn.
+  function pageOf({ src, page }, width, small) {
+    const key = `${src} ${page} ${small ? 'small' : 'big'}`, have = drawn.get(key);
+    if (have === null || (have && (small || abs(have.width - width) <= 2))) { drawn.delete(key); drawn.set(key, have); return have; }
+    const job = queue.find(j => j.key === key); if (job) { job.width = width; job.t = Date.now(); } else queue.push({ key, src, page, width, small, t: Date.now() });
+    work(); return have || drawn.get(`${src} ${page} small`) || undefined;   // a smaller one until then
+  }
+  function ahead() {                   // the pages before and after, so that turning a page shows it at once
+    [cur + 1, cur - 1].forEach(i => { const s = doc.slides[i]; if (s && s.pdf) { const [w, h] = sizeOfSlide(s), r = $('stage').getBoundingClientRect(), a = sizeOfSlide(slide()); if (r.width && w === a[0] && h === a[1]) pageOf(s.pdf, base.width); } });
+  }
+  async function work() {
+    if (busy) return; busy = true;
+    const now = () => { const s = slide().pdf; return s ? `${s.src} ${s.page} big` : ''; };
+    while (queue.length) {
+      const i = max(0, queue.findIndex(j => j.key === now())), j = queue.splice(i, 1)[0]; let cv = null;
+      if (!j.small && !doc.slides.slice(max(0, cur - 1), cur + 2).some(s => s.pdf && `${s.pdf.src} ${s.pdf.page} big` === j.key)) continue;   // the person has gone on
+      try { cv = await renderPage(j, j.width); } catch (e) { console.error(e); }
+      const old = drawn.get(j.key); if (old) old.width = 0;
+      drawn.delete(j.key); drawn.set(j.key, cv);
+      const big = [...drawn.keys()].filter(k => k.endsWith('big') && k !== now()); while (big.length >= ROOM) { const k = big.shift(), c = drawn.get(k); if (c) c.width = 0; drawn.delete(k); }
+      if (j.key === now()) { painted = null; drawBase(); ahead(); }
+      if (j.small) for (const t of thumbs.values()) if (t.bare && t.s.pdf && t.s.pdf.src === j.src && t.s.pdf.page === j.page) { t.near = true; paintThumb(t); }
+    }
+    busy = false;
+  }
+  // Reads and stores a PDF and returns a slide for each page.
+  async function addBook(bytes) {
+    const pdf = await readPdf(bytes), id = 'd' + Date.now().toString(36) + uid(), slides = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const v = (await pdf.getPage(n)).getViewport({ scale: 1 }), f = min(1600 / v.width, 900 / v.height);
+      slides.push({ ...newSlide(), size: [r1(v.width * f), r1(v.height * f), 1 / f], pdf: { src: id, page: n } });
+    }
+    books.set(id, Promise.resolve({ bytes, pdf }));
+    try { await shelf('readwrite', s => s.put({ type: 'application/pdf', bytes }, id)); } catch (e) { toast('This browser could not store the PDF. Its pages are gone when you close this page.', true); }
+    return { id, slides };
+  }
+  async function openPdf(f) {
+    let book; toast('Reading the PDF…', true);
+    try { book = await addBook(await f.arrayBuffer()); }
+    catch (e) { console.error(e); toast(e.name === 'PasswordException' ? 'This PDF needs a password. Save a copy without one, then open that.' : 'That PDF could not be read.', true); return; }
+    $('toast').hidden = true;
+    const how = await mayReplace(true); if (!how) return;
+    sel = new Set();
+    if (how === 'add') { const s = doc.slides.slice(); s.splice(cur + 1, 0, ...book.slides); commit({ ...doc, slides: s }, cur + 1); }
+    else commit({ title: f.name.replace(/\.pdf$/i, '').slice(0, 120) || 'Untitled board', slides: book.slides }, 0);
+  }
 
   /* ---------- copy and paste ---------- */
   let clip = null, leftAt = 0;         // clip = { items, slide, n, t }; leftAt = when the window was last left: the system clipboard may be newer
@@ -807,11 +891,11 @@
     let items = marks.map(m => ({ id: uid(), grp, color: m.c, ...(m.dash ? { dash: m.dash } : {}), ...(m.pts ? { t: 'ink', poly: true, w: m.w, pts: m.pts, ...(m.fill ? { fill: true } : {}) }
       : m.arrow ? { t: 'shape', w: m.w, fill: false, sh: { k: 'arrow', a: m.arrow[0], b: m.arrow[1], h: min(0.4 * hypot(m.arrow[1][0] - m.arrow[0][0], m.arrow[1][1] - m.arrow[0][1]), 9 + 2.6 * m.w) } }
         : { t: 'text', x: m.x, y: m.y, size: m.size, text: m.text }) }));
-    const b = boxOf(items), f = min(1, 1440 / (b[2] - b[0]), 800 / (b[3] - b[1]));
+    const b = boxOf(items), f = min(1, 0.9 * W / (b[2] - b[0]), 0.89 * H / (b[3] - b[1]));
     if (f < 1) items = items.map(i => scaled(i, f, [0, 0]));
     const c = boxOf(items); return { note, items: items.map(i => moved(i, (W - c[0] - c[2]) / 2, (H - c[1] - c[3]) / 2)) };
   }
-  function picture(cv, items) { const b = boxOf(items), c = start(cv, true), k = min(1.6, 0.94 * W / (b[2] - b[0]), 0.92 * H / (b[3] - b[1])); c.translate(W / 2, H / 2); c.scale(k, k); c.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); paint(c, items.flatMap(itemOps)); }
+  function picture(cv, items) { const b = boxOf(items), c = start(cv, true), k = min(1.6, 1504 / (b[2] - b[0]), 828 / (b[3] - b[1])); c.translate(800, 450); c.scale(k, k); c.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2); paint(c, items.flatMap(itemOps)); }
   function preview() {
     const say = $('aNote'); made = null;
     try { made = figureItems(figure, values[figure]); picture($('aView'), made.items); say.textContent = made.note; say.classList.remove('err'); }
@@ -925,7 +1009,8 @@
       if (o.w && ['dash', 'dot'].includes(i.dash)) o.dash = i.dash;
       return o;
     };
-    return { title: String(v.title || 'Untitled board').slice(0, 120), slides: v.slides.map(s => ({ id: uid(), paper: PAPER[s.paper] ? s.paper : 'blank', items: (s.items || []).map(item) })) };
+    const size = z => { const [w, h, k] = z.map(num); if (!(w >= 1 && w <= 1600.5 && h >= 1 && h <= 900.5 && k > 0 && k < 1000)) throw new Error('bad size'); return [w, h, k]; };
+    return { title: String(v.title || 'Untitled board').slice(0, 120), slides: v.slides.map(s => ({ id: uid(), paper: PAPER[s.paper] ? s.paper : 'blank', ...(s.size ? { size: size(s.size) } : {}), ...(s.pdf ? { pdf: { src: String(s.pdf.src), page: max(1, num(s.pdf.page) | 0) } } : {}), items: (s.items || []).map(item) })) };
   }
   const fileName = ext => (doc.title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim() || 'board') + ext;
   // On an iPad or iPhone the share sheet saves to Files, AirDrop, Mail or a notes app; elsewhere it is a normal download.
@@ -943,32 +1028,56 @@
   const usedPics = d => [...new Set(d.slides.flatMap(s => s.items.filter(i => i.t === 'pic').map(i => i.src)))];
   // A picture may still be on its way from storage.
   async function readyPics(d) { for (let n = 0; n < 60 && usedPics(d).some(id => !picOf(id)); n++) await new Promise(ok => setTimeout(ok, 50)); }
+  const usedBooks = d => [...new Set(d.slides.filter(s => s.pdf).map(s => s.pdf.src))];
+  const base64 = bytes => { let b = ''; const u = new Uint8Array(bytes); for (let i = 0; i < u.length; i += 32768) b += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(b); };
+  const unbase64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
   async function saveCopy() {
     endText(); await readyPics(doc);
-    const files = {}; usedPics(doc).forEach(id => { const v = pics.get(id); if (!v) return; let b = ''; const u = new Uint8Array(v.bytes); for (let i = 0; i < u.length; i += 32768) b += String.fromCharCode(...u.subarray(i, i + 32768)); files[id] = `data:${v.type};base64,${btoa(b)}`; });
-    return deliver(new Blob([JSON.stringify({ app: 'slide-writer', version: 2, ...doc, pics: files })], { type: 'application/json' }), fileName('.slides.json'));
+    const files = {}, pdfs = {}; usedPics(doc).forEach(id => { const v = pics.get(id); if (v) files[id] = `data:${v.type};base64,${base64(v.bytes)}`; });
+    for (const id of usedBooks(doc)) { try { pdfs[id] = base64((await bookOf(id)).bytes); } catch (e) { toast('The PDF behind these slides is missing, so the copy holds only your writing.', true); } }
+    return deliver(new Blob([JSON.stringify({ app: 'slide-writer', version: 2, ...doc, pics: files, pdfs })], { type: 'application/json' }), fileName('.slides.json'));
   }
-  function mayReplace() {
+  // Resolves to true, to false, or to 'add' when a PDF should go into the board that is open.
+  function mayReplace(pdf) {
     endText();
-    if (doc.slides.every(s => !s.items.length)) return Promise.resolve(true);
-    const d = $('dReplace'); d.returnValue = 'cancel'; d.showModal();
-    return new Promise(ok => d.addEventListener('close', async () => { if (d.returnValue === 'save') await saveCopy(); ok(d.returnValue === 'go' || d.returnValue === 'save'); }, { once: true }));
+    if (doc.slides.every(s => !s.items.length && !(pdf && s.pdf))) return Promise.resolve(true);
+    const d = $('dReplace'); $('addPdf').hidden = !pdf; d.returnValue = 'cancel'; d.showModal();
+    return new Promise(ok => d.addEventListener('close', async () => { if (d.returnValue === 'save') await saveCopy(); ok(d.returnValue === 'add' ? 'add' : d.returnValue === 'go' || d.returnValue === 'save'); }, { once: true }));
   }
   async function openFile(f) {
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { openPdf(f); return; }
     let next; try {
       const v = JSON.parse(await f.text()), names = {}; next = clean(v);
-      for (const id of usedPics(next)) { const m = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec((v.pics || {})[id] || ''); if (m) names[id] = await addPic(new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] })); }
+      for (const id of usedPics(next)) { const m = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec((v.pics || {})[id] || ''); if (m) names[id] = await addPic(new Blob([unbase64(m[2])], { type: m[1] })); }
       next.slides.forEach(s => { s.items = s.items.filter(i => i.t !== 'pic' || names[i.src]).map(i => (i.t === 'pic' ? { ...i, src: names[i.src] } : i)); });
-    } catch (e) { toast('That file is not a Slide Writer board.', true); return; }
+      const ids = {}; for (const id of usedBooks(next)) if (typeof (v.pdfs || {})[id] === 'string') ids[id] = await addBook(unbase64(v.pdfs[id]).buffer);
+      next.slides = next.slides.map(s => { if (!s.pdf) return s; const b = ids[s.pdf.src], o = b && b.slides[s.pdf.page - 1]; if (o) return { ...s, size: o.size, pdf: o.pdf }; const t = { ...s }; delete t.pdf; return t; });
+    } catch (e) { toast('That file is not a PDF or a Slide Writer board.', true); return; }
     if (await mayReplace()) { sel = new Set(); commit(next, 0); }
   }
   async function exportPdf() {
     const which = document.querySelector('[name=which]:checked').value, err = $('pdfErr'); err.hidden = true;
     let list = which === 'one' ? [slide()] : doc.slides;
-    if (which === 'all' && $('skip').checked) list = list.filter(s => s.items.length);
+    if (which === 'all' && $('skip').checked) list = list.filter(s => s.items.length || s.pdf);
     if (!list.length) { err.textContent = 'Every slide is empty. Write something first, or include empty slides.'; err.hidden = false; return; }
     $('goPdf').disabled = true;
-    try { await readyPics({ slides: list }); const pdf = await window.SlidePdf.make({ title: doc.title, font: FONT, pages: list.map(slideOps), grain: grainOf, grainSize: GRAIN, picture: id => pics.get(id) }); $('dPdf').close(); await deliver(pdf, fileName('.pdf')); }
+    try {
+      await readyPics({ slides: list });
+      const page = s => { const [w, h, k] = sizeOfSlide(s); return { ops: slideOps(s), w, h, k, ...(s.pdf || {}) }; }, find = {}, job = { title: doc.title, font: FONT, pages: list.map(page), grain: grainOf, grainSize: GRAIN, picture: id => find[id] || pics.get(id) }, files = {}, on = usedBooks({ slides: list });
+      for (const id of on) files[id] = (await bookOf(id)).bytes;
+      let pdf, flat = false;
+      try { pdf = await window.SlidePdf.make(job, files); }
+      catch (e) {                      // a protected or damaged PDF: its pages go in as pictures
+        if (!on.length) throw e; console.error(e); flat = true;
+        for (const p of job.pages) if (p.src) {
+          const cv = await renderPage(p, 2000), id = `${p.src} ${p.page}`; if (!find[id]) { const b = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.92)); find[id] = { im: { naturalWidth: cv.width, naturalHeight: cv.height }, type: 'image/jpeg', bytes: await b.arrayBuffer() }; } cv.width = 0;
+          p.ops = [{ pic: id, x: 0, y: 0, W: p.w, H: p.h }, ...p.ops]; delete p.src;
+        }
+        pdf = await window.SlidePdf.make(job);
+      }
+      $('dPdf').close(); if (flat) toast('This PDF is protected or damaged, so its pages were exported as pictures.', true);
+      await deliver(pdf, fileName(on.length ? ' with notes.pdf' : '.pdf'));
+    }
     catch (e) { console.error(e); err.textContent = 'The PDF could not be made. Your slides are unchanged.'; err.hidden = false; }
     $('goPdf').disabled = false;
   }
