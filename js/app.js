@@ -1105,8 +1105,8 @@
     if (!it) { cv.width = cv.height = 0; specks = null; return; }
     requestAnimationFrame(drift); if (document.hidden || (g && specks.n++ % 3)) return;      // writing comes first
     if (cv.width !== base.width || cv.height !== base.height) { cv.width = base.width; cv.height = base.height; }
-    const dt = min(0.05, (t - specks.t) / 1000 || 0), [x0, y0, y1] = f.inlet, N = 170, born = () => ({ x: x0, y: y0 + (y1 - y0) * Math.random(), on: Math.random() * 0.2 }); specks.t = t;
-    const go = (p, h) => { const a = f.at(p.x, p.y); if (!a) return false; const b = f.at(p.x + a[0] * h / 2, p.y + a[1] * h / 2) || a; p.u = b; p.x += b[0] * h; p.y += b[1] * h; return p.x < f.out; };
+    const dt = min(0.05, (t - specks.t) / 1000 || 0), [x0, y0, y1] = f.inlet || [], N = 170, any = Math.random, born = f.box ? () => ({ x: f.box[0] + (f.box[2] - f.box[0]) * any(), y: f.box[1] + (f.box[3] - f.box[1]) * any(), on: 0, left: 1 + 4 * any() }) : () => ({ x: x0, y: y0 + (y1 - y0) * any(), on: any() * 0.2 }); specks.t = t;
+    const go = (p, h) => { const a = f.at(p.x, p.y); if (!a) return false; const b = f.at(p.x + a[0] * h / 2, p.y + a[1] * h / 2) || a; p.u = b; p.x += b[0] * h; p.y += b[1] * h; return f.box ? (p.left -= h) > 0 : p.x < f.out; };
     if (!specks.list.length) for (let i = 0; i < N; i++) { const p = born(), k = Math.random() * 320; for (let j = 0; j < k; j++) if (!go(p, 0.05)) Object.assign(p, born()); specks.list.push(p); }
     const { o, k, a } = it.fig, q = cv.width / W; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.scale(q, q); c.translate(...o); c.rotate(a); c.scale(k, k);
     c.strokeStyle = '#1c7a3a'; c.lineWidth = 3.4; c.lineCap = 'round'; c.globalAlpha = 0.6; c.beginPath();
